@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GemLatch AI Studio Bridge
 // @namespace    https://github.com/gemlatch
-// @version      0.2.0
+// @version      0.2.4
 // @description  Connect Google AI Studio (Official Function Calling & text fallback) to local GemLatch workspace tools via authenticated localhost bridge.
 // @match        https://aistudio.google.com/*
 // @grant        GM_xmlhttpRequest
@@ -16,6 +16,7 @@
 (function () {
   'use strict';
 
+  const SCRIPT_VERSION = '0.2.4';
   const STORAGE_KEY = 'gemlatch_aistudio_config_v2';
 
   const DEFAULT_SELECTORS = {
@@ -37,8 +38,10 @@
     ],
     stopButton: [
       'ms-run-button button[aria-label*="Stop" i]',
-      'button[aria-label*="Stop" i]',
-      'button[aria-label*="Cancel" i]',
+      'ms-run-button button[aria-label*="Cancel" i]',
+      'button[aria-label*="Stop generating" i]',
+      'button[aria-label*="Stop response" i]',
+      'button[aria-label*="Stop streaming" i]',
     ],
     systemInput: [
       'ms-system-instructions textarea',
@@ -69,11 +72,15 @@
     ],
     nativeFunctionName: [
       '[data-testid*="function-name" i]',
+      'mat-panel-title',
+      '.mat-expansion-panel-header-title',
+      'mat-expansion-panel-header',
       '.function-name',
       '.call-name',
       '.tool-name',
       'code',
       'header',
+      'span',
     ],
     nativeFunctionArgs: [
       '[data-testid*="function-args" i]',
@@ -83,19 +90,29 @@
       'code',
     ],
     nativeResponseInput: [
-      'ms-function-response-chunk textarea',
-      '[data-testid*="function-response" i] textarea',
+      'input[placeholder*="function response" i]',
+      'textarea[placeholder*="function response" i]',
+      'input[aria-label*="function response" i]',
       'textarea[aria-label*="function response" i]',
-      'textarea[aria-label*="response" i]',
-      'textarea[placeholder*="response" i]',
-      'textarea[placeholder*="json" i]',
+      'ms-function-response-chunk input',
+      'ms-function-response-chunk textarea',
+      '[data-testid*="function-response" i] input',
+      '[data-testid*="function-response" i] textarea',
+      '.function-response-container input',
       '.function-response-container textarea',
+      'input[placeholder*="response" i]',
+      'textarea[placeholder*="response" i]',
+      'input[aria-label*="response" i]',
+      'textarea[aria-label*="response" i]',
+      'textarea[placeholder*="json" i]',
+      'input[type="text"]',
+      'input:not([type])',
       'textarea',
       '[contenteditable="true"]',
     ],
     nativeResponseSubmit: [
-      'button[aria-label*="Submit" i]',
       'button[aria-label*="Send" i]',
+      'button[aria-label*="Submit" i]',
       'button[aria-label*="Run" i]',
       'button[type="submit"]',
       'button',
@@ -512,14 +529,14 @@
     if (item.denied) {
       payload.denied = true;
       payload.error = item.error || 'User declined execution of this tool call.';
-      return JSON.stringify(payload, null, 2);
+      return JSON.stringify(payload);
     }
     let output = '';
     if (Array.isArray(item.content) && item.content.length > 0) {
       output = item.content.map(formatSingleContentBlock).join('\n');
     } else if (item.error) {
       payload.error = String(item.error);
-      return JSON.stringify(payload, null, 2);
+      return JSON.stringify(payload);
     }
     const maxOutputLen = Math.max(256, limit - 256);
     if (output.length > maxOutputLen) {
@@ -531,7 +548,7 @@
     if (item.is_error && !payload.error) {
       payload.error = 'Tool reported an error; inspect output.';
     }
-    return JSON.stringify(payload, null, 2);
+    return JSON.stringify(payload);
   }
 
   function formatToolResults(results, nonce, maxTotalChars) {
@@ -621,7 +638,75 @@
         // Ignore style lookup errors in synthetic DOMs.
       }
     }
+    if (typeof window !== 'undefined' && typeof el.getClientRects === 'function') {
+      try {
+        if (el.getClientRects().length === 0) {
+          return false;
+        }
+      } catch {
+        // Ignore rect lookup errors in synthetic DOMs.
+      }
+    }
     return true;
+  }
+
+  function querySelectorAllDeep(root, selector) {
+    if (!root || typeof root.querySelectorAll !== 'function') {
+      return [];
+    }
+    const results = [];
+    const seen = new Set();
+    const visit = (scope) => {
+      if (!scope || typeof scope.querySelectorAll !== 'function') {
+        return;
+      }
+      if (scope.id === 'gl-dock') {
+        return;
+      }
+      try {
+        const matches = scope.querySelectorAll(selector);
+        for (const el of matches) {
+          if (!seen.has(el)) {
+            seen.add(el);
+            results.push(el);
+          }
+        }
+      } catch {
+        // Ignore invalid selector errors.
+      }
+      // Descend into open shadow roots if present (no-op on synthetic test DOMs).
+      try {
+        const allNodes = scope.querySelectorAll('*');
+        for (const node of allNodes) {
+          if (node && node.id !== 'gl-dock' && node.shadowRoot) {
+            visit(node.shadowRoot);
+          }
+        }
+      } catch {
+        // Ignore wildcard query errors in minimal mock DOMs.
+      }
+    };
+    visit(root);
+    return results;
+  }
+
+  function getParentAcrossShadow(node) {
+    if (!node) {
+      return null;
+    }
+    if (node.parentElement) {
+      return node.parentElement;
+    }
+    if (node.parentNode) {
+      if (node.parentNode.host) {
+        return node.parentNode.host;
+      }
+      return node.parentNode;
+    }
+    if (node.host) {
+      return node.host;
+    }
+    return null;
   }
 
   function queryFirst(root, selectorList) {
@@ -629,14 +714,9 @@
       return null;
     }
     for (const sel of selectorList || []) {
-      let matches;
-      try {
-        matches = root.querySelectorAll(sel);
-      } catch {
-        continue;
-      }
+      const matches = querySelectorAllDeep(root, sel);
       for (const el of matches) {
-        if (isElementVisible(el)) {
+        if (isElementVisible(el) && !isInsideOwnDock(el)) {
           return el;
         }
       }
@@ -759,7 +839,9 @@
   }
 
   function extractJsonObjectFromText(rawText) {
-    const text = String(rawText || '').trim();
+    const text = String(rawText || '')
+      .replace(/[\u201c\u201d]/g, '"')
+      .trim();
     if (!text) {
       return null;
     }
@@ -815,12 +897,125 @@
     return null;
   }
 
+  function isInsideOwnDock(el) {
+    let cur = el;
+    while (cur) {
+      if (cur.id === 'gl-dock') {
+        return true;
+      }
+      cur = getParentAcrossShadow(cur);
+    }
+    return false;
+  }
+
+  function isEditableResponseNode(node, promptEl) {
+    if (!node || node === promptEl || isInsideOwnDock(node)) {
+      return false;
+    }
+    if (!isElementVisible(node) || node.disabled || node.readOnly) {
+      return false;
+    }
+    if (typeof node.getAttribute === 'function') {
+      if (node.getAttribute('aria-disabled') === 'true' || node.getAttribute('aria-readonly') === 'true') {
+        return false;
+      }
+    }
+    const tag = (node.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA') {
+      return true;
+    }
+    if (tag === 'INPUT') {
+      const inputType = (
+        (typeof node.getAttribute === 'function' ? node.getAttribute('type') : node.type) || 'text'
+      )
+        .trim()
+        .toLowerCase();
+      const nonTextTypes = new Set([
+        'hidden',
+        'checkbox',
+        'radio',
+        'file',
+        'button',
+        'submit',
+        'reset',
+        'range',
+        'color',
+        'image',
+      ]);
+      return !nonTextTypes.has(inputType);
+    }
+    if (
+      node.isContentEditable === true ||
+      (typeof node.getAttribute === 'function' &&
+        (node.getAttribute('contenteditable') === 'true' ||
+          node.getAttribute('contenteditable') === '' ||
+          node.getAttribute('role') === 'textbox'))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function getButtonLabel(btn) {
+    if (!btn) {
+      return '';
+    }
+    const aria = typeof btn.getAttribute === 'function' ? btn.getAttribute('aria-label') || '' : '';
+    const text = btn.textContent || '';
+    return (text.trim() || aria.trim()).replace(/\s+/g, ' ').trim();
+  }
+
+  function findVisibleSendButtons(rootDoc) {
+    const out = [];
+    const sendRe = /^(send|submit|发送|提交)(\s+(function\s+)?response)?$/i;
+    const candidates = [
+      ...querySelectorAllDeep(rootDoc, 'button'),
+      ...querySelectorAllDeep(rootDoc, '[role="button"]'),
+    ];
+    const seen = new Set();
+    for (const btn of candidates) {
+      if (seen.has(btn) || !isElementVisible(btn) || isInsideOwnDock(btn)) {
+        continue;
+      }
+      seen.add(btn);
+      const label = getButtonLabel(btn);
+      const aria =
+        typeof btn.getAttribute === 'function' ? (btn.getAttribute('aria-label') || '').trim() : '';
+      if (sendRe.test(label) || sendRe.test(aria)) {
+        out.push(btn);
+      }
+    }
+    return out;
+  }
+
+  function findEditableInContainer(container, promptEl) {
+    if (!container || typeof container.querySelectorAll !== 'function') {
+      return null;
+    }
+    const selectors = [
+      'input',
+      'textarea',
+      '[contenteditable="true"]',
+      '[role="textbox"]',
+      '.cm-content',
+    ];
+    for (const sel of selectors) {
+      const nodes = querySelectorAllDeep(container, sel);
+      for (const node of nodes) {
+        if (isEditableResponseNode(node, promptEl)) {
+          return node;
+        }
+      }
+    }
+    return null;
+  }
+
   function findSubmitButtonInContainer(container, submitSelectors) {
     if (!container || typeof container.querySelectorAll !== 'function') {
       return null;
     }
     const positiveRe = /\b(submit|send|run|apply|confirm)\b|提交|发送|运行/i;
-    const negativeRe = /\b(copy|edit|delete|remove|cancel|stop|close|expand|collapse|toggle)\b|复制|删除|取消|停止/i;
+    const negativeRe = /\b(copy|edit|delete|remove|cancel|stop|close|expand|collapse|toggle|download)\b|复制|删除|取消|停止|下载/i;
 
     for (const sel of submitSelectors || DEFAULT_SELECTORS.nativeResponseSubmit) {
       let buttons;
@@ -830,7 +1025,7 @@
         continue;
       }
       for (const btn of buttons) {
-        if (!isElementVisible(btn) || btn.disabled) {
+        if (!isElementVisible(btn) || isInsideOwnDock(btn)) {
           continue;
         }
         const label = (
@@ -841,6 +1036,8 @@
         if (negativeRe.test(label)) {
           continue;
         }
+        // NOTE: AI Studio keeps the Send button disabled while the response input is empty,
+        // so we intentionally match visible Send/Submit buttons even before filling the input.
         if (sel !== 'button' || positiveRe.test(label)) {
           return btn;
         }
@@ -861,7 +1058,7 @@
         continue;
       }
       for (const node of matches) {
-        if (node === promptEl) {
+        if (node === promptEl || isInsideOwnDock(node)) {
           continue;
         }
         if (!isElementVisible(node) || node.disabled || node.readOnly) {
@@ -873,53 +1070,91 @@
     return null;
   }
 
-  function extractNativeToolName(cardEl, knownToolNames, nameSelectors) {
+  function extractNativeToolName(cardEl, knownToolNames, nameSelectors, thoughtSelectors) {
     const known = Array.isArray(knownToolNames)
-      ? knownToolNames.filter((n) => typeof n === 'string' && n.trim().length > 0)
+      ? knownToolNames
+          .filter((n) => typeof n === 'string' && n.trim().length > 0)
+          .slice()
+          .sort((a, b) => b.length - a.length)
       : [];
+    if (known.length === 0 || !cardEl) {
+      return null;
+    }
     const knownSet = new Set(known);
 
-    if (cardEl && typeof cardEl.querySelectorAll === 'function') {
-      for (const sel of nameSelectors || DEFAULT_SELECTORS.nativeFunctionName) {
-        let nodes;
-        try {
-          nodes = Array.from(cardEl.querySelectorAll(sel));
-        } catch {
-          continue;
+    function matchTextExactOrWord(raw) {
+      if (!raw) {
+        return null;
+      }
+      if (knownSet.has(raw)) {
+        return raw;
+      }
+      const fnCallPrefix = raw.match(/^([a-zA-Z0-9_]+)\s*\(/);
+      if (fnCallPrefix && knownSet.has(fnCallPrefix[1])) {
+        return fnCallPrefix[1];
+      }
+      for (const toolName of known) {
+        const re = new RegExp(`\\b${escapeRegex(toolName)}\\b`);
+        if (re.test(raw)) {
+          return toolName;
         }
+      }
+      return null;
+    }
+
+    function matchTextSubstring(raw) {
+      if (!raw) {
+        return null;
+      }
+      // Handles Material Symbols icon ligatures concatenated directly onto the function name
+      // with no whitespace in textContent (e.g. "functionworkspace_snapshotdownload").
+      for (const toolName of known) {
+        if (raw.includes(toolName)) {
+          return toolName;
+        }
+      }
+      return null;
+    }
+
+    if (typeof cardEl.querySelectorAll === 'function') {
+      const selectors = nameSelectors || DEFAULT_SELECTORS.nativeFunctionName;
+      // Pass A: exact / word-boundary match inside targeted header & leaf elements.
+      for (const sel of selectors) {
+        const nodes = querySelectorAllDeep(cardEl, sel);
         for (const node of nodes) {
-          const raw = (node.textContent || '').trim();
-          if (!raw) {
+          if (isInsideOwnDock(node)) {
             continue;
           }
-          if (knownSet.has(raw)) {
-            return raw;
+          const rawText = (node.textContent || '').trim();
+          const rawInner =
+            typeof node.innerText === 'string' ? node.innerText.trim() : '';
+          const hit = matchTextExactOrWord(rawInner) || matchTextExactOrWord(rawText);
+          if (hit) {
+            return hit;
           }
-          const fnCallPrefix = raw.match(/^([a-zA-Z0-9_]+)\s*\(/);
-          if (fnCallPrefix && knownSet.has(fnCallPrefix[1])) {
-            return fnCallPrefix[1];
+        }
+      }
+      // Pass B: substring match inside header/title elements (catches glued icon ligatures).
+      for (const sel of selectors) {
+        const nodes = querySelectorAllDeep(cardEl, sel);
+        for (const node of nodes) {
+          if (isInsideOwnDock(node)) {
+            continue;
           }
-          for (const toolName of known) {
-            const re = new RegExp(`\\b${escapeRegex(toolName)}\\b`);
-            if (re.test(raw)) {
-              return toolName;
-            }
+          const rawText = (node.textContent || '').trim();
+          const hit = matchTextSubstring(rawText);
+          if (hit) {
+            return hit;
           }
         }
       }
     }
 
-    const fullText = (cardEl && cardEl.textContent) || '';
-    for (const toolName of known) {
-      const re = new RegExp(`\\b${escapeRegex(toolName)}\\b`);
-      if (re.test(fullText)) {
-        return toolName;
-      }
-    }
-    return null;
+    const fullText = extractTurnText(cardEl, thoughtSelectors);
+    return matchTextExactOrWord(fullText) || matchTextSubstring(fullText);
   }
 
-  function extractNativeArguments(cardEl, responseInputEl, argSelectors) {
+  function extractNativeArguments(cardEl, responseInputEl, argSelectors, thoughtSelectors) {
     if (!cardEl || typeof cardEl.querySelectorAll !== 'function') {
       return {};
     }
@@ -931,7 +1166,7 @@
         continue;
       }
       for (const node of nodes) {
-        if (node === responseInputEl) {
+        if (node === responseInputEl || isInsideOwnDock(node)) {
           continue;
         }
         const parsed = extractJsonObjectFromText(node.textContent || '');
@@ -939,6 +1174,12 @@
           return parsed;
         }
       }
+    }
+    // Fallback for syntax-highlighted Angular divs that don't use <pre>/<code>
+    const cardText = extractTurnText(cardEl, thoughtSelectors);
+    const fallbackParsed = extractJsonObjectFromText(cardText);
+    if (fallbackParsed !== null) {
+      return fallbackParsed;
     }
     return {};
   }
@@ -950,66 +1191,131 @@
     }
     const promptEl = queryFirst(rootDoc, selectors.promptInput);
     const seenInputs = new Set();
+    const seenButtons = new Set();
     const pending = [];
 
-    for (const sel of selectors.nativeFunctionCards) {
-      let cards;
-      try {
-        cards = Array.from(rootDoc.querySelectorAll(sel));
-      } catch {
+    function registerCard(card, responseInputEl, explicitSubmitBtn) {
+      if (!card || !responseInputEl || seenInputs.has(responseInputEl)) {
+        return false;
+      }
+      if (!isElementVisible(card) || isUserTurnElement(card) || isInsideOwnDock(card)) {
+        return false;
+      }
+      const toolName = extractNativeToolName(
+        card,
+        knownToolNames,
+        selectors.nativeFunctionName,
+        selectors.thoughtContainers
+      );
+      if (!toolName) {
+        return false;
+      }
+      const parentCard = getParentAcrossShadow(card);
+      const submitButtonEl =
+        explicitSubmitBtn ||
+        findSubmitButtonInContainer(card, selectors.nativeResponseSubmit) ||
+        (parentCard ? findSubmitButtonInContainer(parentCard, selectors.nativeResponseSubmit) : null);
+      if (!submitButtonEl || seenButtons.has(submitButtonEl)) {
+        return false;
+      }
+      seenInputs.add(responseInputEl);
+      seenButtons.add(submitButtonEl);
+      const args = extractNativeArguments(
+        card,
+        responseInputEl,
+        selectors.nativeFunctionArgs,
+        selectors.thoughtContainers
+      );
+      const fpSeed = `${toolName}:${JSON.stringify(args)}`;
+      pending.push({
+        index: pending.length,
+        tool: toolName,
+        arguments: args,
+        fingerprint: `native:${replyFingerprint(pending.length, fpSeed)}`,
+        cardEl: card,
+        responseInputEl,
+        submitButtonEl,
+      });
+      return true;
+    }
+
+    // Pass 0 (Send-Button-Anchored): locate visible "Send" / "Submit" buttons (even if disabled),
+    // then walk up up to 24 ancestor levels across Shadow DOM until an editable response field AND
+    // a known GemLatch tool name appear inside the same enclosing card.
+    const sendButtons = findVisibleSendButtons(rootDoc);
+    for (const sendBtn of sendButtons) {
+      if (seenButtons.has(sendBtn)) {
         continue;
       }
-      for (let i = 0; i < cards.length; i += 1) {
-        const card = cards[i];
-        if (!isElementVisible(card) || isUserTurnElement(card)) {
-          continue;
+      let ancestor = getParentAcrossShadow(sendBtn);
+      let matchedEditable = null;
+      for (let depth = 0; depth < 24 && ancestor; depth += 1) {
+        if (ancestor === rootDoc || ancestor.tagName === 'BODY' || ancestor.tagName === 'HTML') {
+          break;
         }
-        const responseInputEl = findNativeResponseInput(
-          card,
-          promptEl,
-          selectors.nativeResponseInput
-        );
-        if (!responseInputEl || seenInputs.has(responseInputEl)) {
-          continue;
+        if (!matchedEditable) {
+          matchedEditable = findEditableInContainer(ancestor, promptEl);
         }
-        const toolName = extractNativeToolName(card, knownToolNames, selectors.nativeFunctionName);
-        if (!toolName) {
-          continue;
+        if (matchedEditable && registerCard(ancestor, matchedEditable, sendBtn)) {
+          break;
         }
-        const submitButtonEl =
-          findSubmitButtonInContainer(card, selectors.nativeResponseSubmit) ||
-          (card.parentNode
-            ? findSubmitButtonInContainer(card.parentNode, selectors.nativeResponseSubmit)
-            : null);
-        if (!submitButtonEl) {
-          continue;
-        }
-        seenInputs.add(responseInputEl);
-        const args = extractNativeArguments(card, responseInputEl, selectors.nativeFunctionArgs);
-        const fpSeed = `${toolName}:${JSON.stringify(args)}`;
-        pending.push({
-          index: pending.length,
-          tool: toolName,
-          arguments: args,
-          fingerprint: `native:${replyFingerprint(pending.length, fpSeed)}`,
-          cardEl: card,
-          responseInputEl,
-          submitButtonEl,
-        });
+        ancestor = getParentAcrossShadow(ancestor);
       }
-      if (pending.length > 0) {
-        break;
+    }
+
+    // Pass 1 (Input-Anchored): locate explicit "Enter function response" inputs directly and walk up
+    // up to 24 ancestor levels across Shadow DOM to their enclosing function-call card.
+    const explicitInputSelectors = selectors.nativeResponseInput.slice(0, 14);
+    for (const inputSel of explicitInputSelectors) {
+      const inputs = querySelectorAllDeep(rootDoc, inputSel);
+      for (const inputEl of inputs) {
+        if (seenInputs.has(inputEl) || !isEditableResponseNode(inputEl, promptEl)) {
+          continue;
+        }
+        let ancestor = getParentAcrossShadow(inputEl);
+        for (let depth = 0; depth < 24 && ancestor; depth += 1) {
+          if (ancestor === rootDoc || ancestor.tagName === 'BODY' || ancestor.tagName === 'HTML') {
+            break;
+          }
+          if (registerCard(ancestor, inputEl, null)) {
+            break;
+          }
+          ancestor = getParentAcrossShadow(ancestor);
+        }
+      }
+    }
+
+    // Pass 2 (Top-Down): check explicit card container selectors for any remaining cards.
+    if (pending.length === 0) {
+      for (const sel of selectors.nativeFunctionCards) {
+        const cards = querySelectorAllDeep(rootDoc, sel);
+        for (let i = 0; i < cards.length; i += 1) {
+          const card = cards[i];
+          if (!isElementVisible(card) || isUserTurnElement(card) || isInsideOwnDock(card)) {
+            continue;
+          }
+          const responseInputEl =
+            findNativeResponseInput(card, promptEl, selectors.nativeResponseInput) ||
+            findEditableInContainer(card, promptEl);
+          if (responseInputEl) {
+            registerCard(card, responseInputEl, null);
+          }
+        }
+        if (pending.length > 0) {
+          break;
+        }
       }
     }
 
     return pending;
   }
 
-  function isGeneratingState(rootDoc, selectorOverrides) {
+  function getGeneratingReason(rootDoc, selectorOverrides) {
     const selectors = mergeSelectors(selectorOverrides);
     const stopBtn = queryFirst(rootDoc, selectors.stopButton);
     if (stopBtn && !stopBtn.disabled) {
-      return true;
+      const label = getButtonLabel(stopBtn) || (stopBtn.getAttribute && stopBtn.getAttribute('aria-label')) || 'stop';
+      return `stopButton(${label})`;
     }
     const runBtn = queryFirst(rootDoc, selectors.runButton);
     if (runBtn) {
@@ -1021,19 +1327,24 @@
         .trim()
         .toLowerCase();
       if (label.includes('stop') || label.includes('cancel') || label.includes('停止')) {
-        return true;
+        return `runButton(${label})`;
       }
     }
     if (rootDoc && typeof rootDoc.querySelector === 'function') {
       const busy = rootDoc.querySelector('ms-chat-turn[aria-busy="true"], [data-generating="true"]');
       if (busy && isElementVisible(busy)) {
-        return true;
+        return 'busyTurn';
       }
     }
-    return false;
+    return null;
+  }
+
+  function isGeneratingState(rootDoc, selectorOverrides) {
+    return Boolean(getGeneratingReason(rootDoc, selectorOverrides));
   }
 
   const EXPORTED_API = {
+    SCRIPT_VERSION,
     DEFAULT_SELECTORS,
     DEFAULT_CONFIG,
     generateNonce,
@@ -1053,6 +1364,7 @@
     extractAssistantReplies,
     extractJsonObjectFromText,
     extractPendingNativeFunctionCalls,
+    getGeneratingReason,
     isGeneratingState,
   };
 
@@ -1131,7 +1443,9 @@
     if (!el) {
       return false;
     }
-    el.focus();
+    if (typeof el.focus === 'function') {
+      el.focus();
+    }
     const tag = (el.tagName || '').toUpperCase();
     if (tag === 'TEXTAREA' || tag === 'INPUT') {
       const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -1141,13 +1455,60 @@
       } else {
         el.value = value;
       }
-      el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+      if (typeof InputEvent === 'function') {
+        el.dispatchEvent(
+          new InputEvent('input', {
+            bubbles: true,
+            cancelable: true,
+            inputType: 'insertText',
+            data: value,
+          })
+        );
+      } else {
+        el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+      }
       el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+      if (typeof KeyboardEvent === 'function') {
+        el.dispatchEvent(new KeyboardEvent('keyup', { key: '}', bubbles: true, cancelable: true }));
+      }
       return true;
     }
-    if (el.isContentEditable) {
-      el.textContent = value;
-      el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+    if (
+      el.isContentEditable ||
+      (typeof el.getAttribute === 'function' &&
+        (el.getAttribute('contenteditable') === 'true' ||
+          el.getAttribute('role') === 'textbox'))
+    ) {
+      try {
+        const sel = window.getSelection && window.getSelection();
+        if (sel && document.createRange) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        if (typeof document.execCommand === 'function') {
+          document.execCommand('insertText', false, value);
+        }
+      } catch {
+        // Fallback below if execCommand is unavailable.
+      }
+      if ((el.textContent || '').trim() !== String(value).trim()) {
+        el.textContent = value;
+        if (typeof InputEvent === 'function') {
+          el.dispatchEvent(
+            new InputEvent('input', {
+              bubbles: true,
+              cancelable: true,
+              inputType: 'insertText',
+              data: value,
+            })
+          );
+        } else {
+          el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+        }
+      }
+      el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
       return true;
     }
     return false;
@@ -1405,6 +1766,7 @@
       lastSeenChangedAt: 0,
       lastSeenNativeKey: null,
       lastSeenNativeAt: 0,
+      lastNativeSubmittedAt: 0,
       lastDispatchedTaskId: null,
       lastHref: typeof location !== 'undefined' ? location.href : '',
       logs: [],
@@ -1697,27 +2059,173 @@
       return state.toolsPayload.tools.map((t) => t.name).filter(Boolean);
     }
 
+    function describeNodeShape(node) {
+      if (!node) {
+        return null;
+      }
+      const tag = (node.tagName || '').toLowerCase();
+      const cls =
+        typeof node.className === 'string'
+          ? node.className.trim().split(/\s+/).filter(Boolean).slice(0, 4).join('.')
+          : '';
+      const role = typeof node.getAttribute === 'function' ? node.getAttribute('role') : null;
+      const aria = typeof node.getAttribute === 'function' ? node.getAttribute('aria-label') : null;
+      const ph = typeof node.getAttribute === 'function' ? node.getAttribute('placeholder') : null;
+      const ce = typeof node.getAttribute === 'function' ? node.getAttribute('contenteditable') : null;
+      return {
+        tag: cls ? `${tag}.${cls}` : tag,
+        role: role || undefined,
+        aria: aria ? aria.slice(0, 60) : undefined,
+        placeholder: ph ? ph.slice(0, 60) : undefined,
+        contenteditable: ce !== null ? ce : undefined,
+        disabled: Boolean(node.disabled) || (node.getAttribute && node.getAttribute('aria-disabled') === 'true') || undefined,
+      };
+    }
+
+    function buildDomDebugSnapshot() {
+      const selectors = mergeSelectors(config.selectorOverrides);
+      const genReason = getGeneratingReason(document, config.selectorOverrides);
+      const sendButtons = findVisibleSendButtons(document);
+      const tools = knownToolNames();
+      const nativePending = extractPendingNativeFunctionCalls(document, tools, config.selectorOverrides);
+      const promptEl = queryFirst(document, selectors.promptInput);
+      const runEl = queryFirst(document, selectors.runButton);
+
+      const sendReports = sendButtons.slice(0, 6).map((btn) => {
+        const chain = [];
+        let cur = btn;
+        for (let depth = 0; depth < 14 && cur; depth += 1) {
+          if (cur === document || cur.tagName === 'BODY' || cur.tagName === 'HTML') {
+            break;
+          }
+          const editable = depth > 0 ? findEditableInContainer(cur, promptEl) : null;
+          const tool =
+            depth > 0
+              ? extractNativeToolName(
+                  cur,
+                  tools,
+                  selectors.nativeFunctionName,
+                  selectors.thoughtContainers
+                )
+              : null;
+          const headerNode =
+            depth >= 5 && typeof cur.querySelector === 'function'
+              ? cur.querySelector('mat-expansion-panel-header, mat-panel-title')
+              : null;
+          chain.push({
+            depth,
+            node: describeNodeShape(cur),
+            hasEditable: editable ? describeNodeShape(editable) : null,
+            matchedTool: tool || null,
+            headerSample: headerNode
+              ? String(headerNode.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+              : undefined,
+          });
+          cur = getParentAcrossShadow(cur);
+        }
+        return {
+          label: getButtonLabel(btn).slice(0, 40),
+          button: describeNodeShape(btn),
+          ancestors: chain,
+        };
+      });
+
+      const visibleEditables = [
+        ...querySelectorAllDeep(document, 'input'),
+        ...querySelectorAllDeep(document, 'textarea'),
+        ...querySelectorAllDeep(document, '[contenteditable="true"]'),
+        ...querySelectorAllDeep(document, '[role="textbox"]'),
+      ]
+        .filter((n) => isEditableResponseNode(n, promptEl))
+        .slice(0, 10)
+        .map((n) => describeNodeShape(n));
+
+      return {
+        scriptVersion: SCRIPT_VERSION,
+        protocolMode: config.protocolMode,
+        connected: state.connected,
+        toolsLoaded: tools,
+        generating: genReason || false,
+        promptFound: Boolean(promptEl),
+        runFound: Boolean(runEl),
+        sendButtonsCount: sendButtons.length,
+        nativeCardsCount: nativePending.length,
+        nativeCards: nativePending.map((c) => ({
+          tool: c.tool,
+          arguments: c.arguments,
+          input: describeNodeShape(c.responseInputEl),
+          submit: describeNodeShape(c.submitButtonEl),
+        })),
+        sendReports,
+        visibleEditables,
+      };
+    }
+
     function probeDom() {
       const selectors = mergeSelectors(config.selectorOverrides);
       const promptEl = queryFirst(document, selectors.promptInput);
       const runEl = queryFirst(document, selectors.runButton);
-      const stopEl = queryFirst(document, selectors.stopButton);
-      const sysEl = queryFirst(document, selectors.systemInput);
-      const replies = extractAssistantReplies(document, config.selectorOverrides);
+      const genReason = getGeneratingReason(document, config.selectorOverrides);
+      const sendButtons = findVisibleSendButtons(document);
+      const tools = knownToolNames();
       const nativePending = extractPendingNativeFunctionCalls(
+        document,
+        tools,
+        config.selectorOverrides
+      );
+      const cardNames = nativePending.map((c) => c.tool).join(',');
+      const summary = [
+        `v${SCRIPT_VERSION}`,
+        `gen=${genReason ? `BUSY(${genReason})` : 'idle'}`,
+        `tools=${tools.length}`,
+        `sendBtns=${sendButtons.length}`,
+        `nativeCards=${nativePending.length}${cardNames ? `(${cardNames})` : ''}`,
+        `prompt=${promptEl ? 'OK' : 'MISS'}`,
+        `run=${runEl ? 'OK' : 'MISS'}`,
+      ].join(' | ');
+      addLog(`DOM Probe: ${summary}`, nativePending.length > 0 ? 'ok' : 'warn');
+    }
+
+    async function copyDomDebug() {
+      try {
+        const snapshot = buildDomDebugSnapshot();
+        await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
+        addLog(
+          `Copied sanitized DOM Debug JSON (sendBtns=${snapshot.sendButtonsCount}, nativeCards=${snapshot.nativeCardsCount})`,
+          'ok'
+        );
+      } catch (err) {
+        addLog(`Copy DOM Debug failed: ${err.message || err}`, 'err');
+      }
+    }
+
+    async function runPendingCardNow() {
+      if (!state.connected || !state.toolsPayload) {
+        addLog('Please click "Connect & Sync" first before running a card', 'warn');
+        return;
+      }
+      if (state.busy) {
+        addLog('Bridge is currently executing a tool call; please wait', 'warn');
+        return;
+      }
+      const pending = extractPendingNativeFunctionCalls(
         document,
         knownToolNames(),
         config.selectorOverrides
       );
-      const summary = [
-        `prompt=${promptEl ? 'OK' : 'MISS'}`,
-        `run=${runEl ? 'OK' : 'MISS'}`,
-        `stop=${stopEl ? 'ACTIVE' : 'idle'}`,
-        `sys=${sysEl ? 'OK' : 'closed'}`,
-        `modelTurns=${replies.length}`,
-        `nativeCards=${nativePending.length}`,
-      ].join(' | ');
-      addLog(`DOM Probe: ${summary}`, promptEl || nativePending.length > 0 ? 'ok' : 'warn');
+      if (pending.length === 0) {
+        probeDom();
+        addLog(
+          'No pending official Function Call card matched on screen. Click "Copy DOM Debug" under DOM Diagnostics and share it to calibrate selectors.',
+          'warn'
+        );
+        return;
+      }
+      addLog(
+        `Manual trigger: running ${pending.map((p) => p.tool).join(', ')}...`,
+        'ok'
+      );
+      await executeNativePendingCalls(pending);
     }
 
     async function runSingleToolCall(call) {
@@ -1796,11 +2304,12 @@
       state.aborted = false;
       state.consecutiveTurns += 1;
 
-      const submitButtons = new Set();
+      const submitTargets = [];
       let filledCount = 0;
 
       for (const item of pendingCalls) {
         state.processedFingerprints.add(item.fingerprint);
+        addLog(`Detected official card: ${item.tool}`, 'ok');
         const result = await runSingleToolCall({
           tool: item.tool,
           arguments: item.arguments,
@@ -1811,8 +2320,12 @@
         const jsonResponse = formatNativeFunctionResponse(result, config.maxResultChars);
         if (setNativeInputValue(item.responseInputEl, jsonResponse)) {
           filledCount += 1;
+          addLog(
+            `Filled ${item.tool} response into <${(item.responseInputEl.tagName || 'field').toLowerCase()}> (${jsonResponse.length} chars)`,
+            'ok'
+          );
           if (item.submitButtonEl) {
-            submitButtons.add(item.submitButtonEl);
+            submitTargets.push({ btn: item.submitButtonEl, input: item.responseInputEl });
           }
         } else {
           addLog(`Failed to fill native response box for ${item.tool}`, 'err');
@@ -1824,17 +2337,62 @@
         return;
       }
 
-      setTimeout(() => {
-        for (const btn of submitButtons) {
-          if (btn && !btn.disabled) {
+      const uniqueBtns = new Map();
+      for (const target of submitTargets) {
+        if (!uniqueBtns.has(target.btn)) {
+          uniqueBtns.set(target.btn, target.input);
+        }
+      }
+
+      let attempts = 0;
+      const trySubmit = () => {
+        attempts += 1;
+        let clicked = 0;
+        let stillDisabled = false;
+        for (const [btn] of uniqueBtns.entries()) {
+          const isDisabled =
+            !btn ||
+            btn.disabled ||
+            (typeof btn.getAttribute === 'function' &&
+              btn.getAttribute('aria-disabled') === 'true');
+          if (!isDisabled) {
             btn.click();
+            clicked += 1;
+          } else {
+            stillDisabled = true;
           }
         }
+        if (stillDisabled && attempts < 15) {
+          setTimeout(trySubmit, 100);
+          return;
+        }
+        if (clicked > 0) {
+          addLog(`Clicked Send for ${clicked} official card(s)`, 'ok');
+        } else {
+          for (const [, inputEl] of uniqueBtns.entries()) {
+            if (inputEl) {
+              inputEl.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                  key: 'Enter',
+                  code: 'Enter',
+                  bubbles: true,
+                  cancelable: true,
+                })
+              );
+            }
+          }
+          addLog(
+            'Filled response JSON, but Send button remained disabled — sent Enter key (or click Send manually)',
+            'warn'
+          );
+        }
+        state.lastNativeSubmittedAt = Date.now();
         setStatus(
           `Submitted ${filledCount} native response(s) (turn ${state.consecutiveTurns}/${config.maxTurns})`,
           'ok'
         );
-      }, 220);
+      };
+      setTimeout(trySubmit, 160);
     }
 
     async function executeCallsForReply(reply) {
@@ -1928,6 +2486,15 @@
           }
           await executeNativePendingCalls(pendingNative);
           return;
+        }
+        if (
+          state.consecutiveTurns > 0 &&
+          state.lastNativeSubmittedAt > 0 &&
+          Date.now() - state.lastNativeSubmittedAt > 5000
+        ) {
+          state.consecutiveTurns = 0;
+          state.lastNativeSubmittedAt = 0;
+          setStatus(`Connected (${(state.health && state.health.tools) || 0} tools)`, 'ok');
         }
       }
 
@@ -2127,7 +2694,7 @@
 
       const panel = el('div', { id: 'gl-panel' }, [
         el('div', { className: 'gl-header' }, [
-          el('div', { className: 'gl-title' }, [ui.dot, 'GemLatch AI Studio']),
+          el('div', { className: 'gl-title' }, [ui.dot, `GemLatch AI Studio v${SCRIPT_VERSION}`]),
           collapseBtn,
         ]),
         ui.statusText,
@@ -2179,6 +2746,11 @@
               onClick: copyFunctionDeclarations,
             }),
             el('button', {
+              className: 'gl-btn success',
+              text: 'Run Card Now',
+              onClick: runPendingCardNow,
+            }),
+            el('button', {
               className: 'gl-btn',
               text: 'Inject System Prompt',
               onClick: injectSystemPrompt,
@@ -2221,6 +2793,7 @@
           el('summary', { text: 'DOM Diagnostics & Selector Overrides' }),
           el('div', { className: 'gl-row-wrap', style: { marginTop: '6px' } }, [
             el('button', { className: 'gl-btn', text: 'Probe DOM', onClick: probeDom }),
+            el('button', { className: 'gl-btn primary', text: 'Copy DOM Debug', onClick: copyDomDebug }),
             el('button', {
               className: 'gl-btn',
               text: 'Save Selectors',

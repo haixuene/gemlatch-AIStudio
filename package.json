@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Local companion preview and userscript host for GemLatch AI Studio Bridge",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "node scripts/preview-server.mjs",
     "start": "node scripts/preview-server.mjs",

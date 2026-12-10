@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -17,7 +21,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -31,8 +35,10 @@ jobs:
       - name: Run bridge integration test
         run: cargo test --bin gemlatch bridge_endpoints_enforce_auth_origin_and_execute_tools
 
-      - name: Run AI Studio userscript tests
-        run: node tests/aistudio_bridge_test.js
+      - name: Run AI Studio userscript checks & tests
+        run: |
+          node --check gemlatch-aistudio.user.js
+          node tests/aistudio_bridge_test.js
 
       - name: Assemble ready-to-run Windows folder
         shell: bash
@@ -45,11 +51,11 @@ jobs:
           cp gemlatch-aistudio.user.js bundle/gemlatch-aistudio.user.js
           cp scripts/start-aistudio.bat bundle/start-aistudio.bat
           cp docs/aistudio-userscript.md bundle/docs/aistudio-userscript.md
-          cp README.zh-CN.md LICENSE NOTICE bundle/
+          cp README.md LICENSE NOTICE bundle/
           ls -la bundle
 
       - name: Upload Windows bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gemlatch-aistudio-windows-x64
           path: bundle/

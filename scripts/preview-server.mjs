@@ -12,7 +12,18 @@ function readText(relPath) {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
 }
 
+function getScriptVersion() {
+  try {
+    const code = readText('gemlatch-aistudio.user.js');
+    const m = code.match(/\/\/\s*@version\s+([^\s]+)/);
+    return m ? m[1] : '0.2.2';
+  } catch {
+    return '0.2.2';
+  }
+}
+
 function renderIndexHtml() {
+  const version = getScriptVersion();
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -134,7 +145,7 @@ function renderIndexHtml() {
 <body>
   <div class="wrap">
     <h1>GemLatch AI Studio Bridge</h1>
-    <p class="sub">本地 Rust MCP 网关（<code>/bridge/*</code>）+ Google AI Studio 官方 Function Calling 油猴桥接（<code>gemlatch-aistudio.user.js v0.2.0</code>）</p>
+    <p class="sub">本地 Rust MCP 网关（<code>/bridge/*</code>）+ Google AI Studio 官方 Function Calling 油猴桥接（<code>gemlatch-aistudio.user.js v${version}</code>）</p>
 
     <div class="grid">
       <div class="card">

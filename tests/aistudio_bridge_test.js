@@ -235,8 +235,11 @@ test('extractAssistantReplies skips user turns and strips thinking chunks', () =
       return node.tagName === 'MS-CHAT-TURN' && node.getAttribute('data-turn-role') === 'Model';
     }
     if (sel === 'ms-chat-turn') return node.tagName === 'MS-CHAT-TURN';
-    if (sel === 'button[aria-label*="Stop" i]') {
-      return node.tagName === 'BUTTON' && /stop/i.test(node.getAttribute('aria-label') || '');
+    if (sel === 'button[aria-label*="Stop generating" i]') {
+      return node.tagName === 'BUTTON' && /stop generating/i.test(node.getAttribute('aria-label') || '');
+    }
+    if (sel === 'button[aria-label*="Cancel" i]') {
+      return node.tagName === 'BUTTON' && /cancel/i.test(node.getAttribute('aria-label') || '');
     }
     return false;
   }
@@ -291,6 +294,19 @@ test('extractAssistantReplies skips user turns and strips thinking chunks', () =
     },
   };
   assert.equal(bridge.isGeneratingState(generatingDoc), true);
+
+  // Stray page-level Cancel button must NOT falsely trigger generating state!
+  const strayCancelDoc = {
+    querySelectorAll(sel) {
+      const cancelBtn = makeNode({ tag: 'button', attrs: { 'aria-label': 'Cancel edit' } });
+      const root = makeNode({ children: [cancelBtn] });
+      return root.querySelectorAll(sel);
+    },
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    },
+  };
+  assert.equal(bridge.isGeneratingState(strayCancelDoc), false);
 });
 
 test('convertToolsToAiStudioDeclarations flattens $ref, unwraps nullable unions, strips unsupported keys, and omits empty parameters', () => {
@@ -473,6 +489,299 @@ test('extractPendingNativeFunctionCalls detects official AI Studio function call
   });
   assert.equal(pending[0].responseInputEl, respTextarea);
   assert.equal(pending[0].submitButtonEl, submitBtn);
+});
+
+test('extractPendingNativeFunctionCalls matches single-line input[placeholder="Enter function response"] with initially-disabled Send button', () => {
+  function makeEl({ tag = 'div', id = '', classes = [], attrs = {}, text = '', children = [], disabled = false }) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      hidden: false,
+      disabled,
+      readOnly: false,
+      classList: { contains: (c) => classes.includes(c) },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      children: children.slice(),
+      parentNode: null,
+      _text: text,
+      get textContent() {
+        return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join('\n');
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const child of n.children) {
+            if (matches(child, sel)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    for (const c of node.children) c.parentNode = node;
+    return node;
+  }
+
+  function matches(n, sel) {
+    if (sel === 'input[placeholder*="function response" i]') {
+      return n.tagName === 'INPUT' && /function response/i.test(n.getAttribute('placeholder') || '');
+    }
+    if (sel === 'button') return n.tagName === 'BUTTON';
+    return false;
+  }
+
+  const responseInput = makeEl({
+    tag: 'input',
+    attrs: { placeholder: 'Enter function response' },
+  });
+  const sendBtn = makeEl({
+    tag: 'button',
+    text: 'Send',
+    disabled: true, // AI Studio disables Send until response input is filled!
+  });
+  const card = makeEl({
+    tag: 'div',
+    children: [
+      makeEl({ tag: 'div', text: 'fx workspace_snapshot' }),
+      makeEl({ tag: 'div', text: '{\n  "depth": 1\n}' }),
+      makeEl({ tag: 'div', text: 'Enter a function response', children: [responseInput, sendBtn] }),
+    ],
+  });
+  const ownDock = makeEl({
+    tag: 'div',
+    id: 'gl-dock',
+    children: [
+      makeEl({ tag: 'input', attrs: { placeholder: 'Enter function response' } }),
+      makeEl({ tag: 'button', text: 'Send' }),
+    ],
+  });
+  const root = makeEl({ children: [card, ownDock] });
+
+  const pending = bridge.extractPendingNativeFunctionCalls(root, ['workspace_snapshot', 'batch_read']);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].tool, 'workspace_snapshot');
+  assert.deepEqual(pending[0].arguments, { depth: 1 });
+  assert.equal(pending[0].responseInputEl, responseInput);
+  assert.equal(pending[0].submitButtonEl, sendBtn);
+});
+
+test('extractPendingNativeFunctionCalls Pass 0 anchors on Send button across 15 nested Angular wrappers with bare input and curly-quote args', () => {
+  function makeEl({ tag = 'div', id = '', classes = [], attrs = {}, text = '', children = [], disabled = false, isContentEditable = false }) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      hidden: false,
+      disabled,
+      readOnly: false,
+      isContentEditable,
+      classList: { contains: (c) => classes.includes(c) },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      children: children.slice(),
+      parentNode: null,
+      _text: text,
+      get textContent() {
+        return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join('\n');
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const child of n.children) {
+            if (matches(child, sel)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    for (const c of node.children) c.parentNode = node;
+    return node;
+  }
+
+  function matches(n, sel) {
+    if (sel === 'button') return n.tagName === 'BUTTON';
+    if (sel === 'input') return n.tagName === 'INPUT';
+    if (sel === 'textarea') return n.tagName === 'TEXTAREA';
+    if (sel === '[contenteditable="true"]') return n.getAttribute('contenteditable') === 'true' || n.isContentEditable;
+    return false;
+  }
+
+  // Bare <input> with NO placeholder or aria-label (e.g. Angular Material mat-label sibling)
+  const bareInput = makeEl({ tag: 'input', attrs: {} });
+  const sendBtn = makeEl({ tag: 'button', text: 'Send', disabled: true });
+
+  // Wrap bareInput + sendBtn inside 14 nested Angular Material divs (> old 10-level cap!)
+  let deepWrapper = makeEl({ tag: 'div', children: [bareInput, sendBtn] });
+  for (let i = 0; i < 14; i += 1) {
+    deepWrapper = makeEl({ tag: 'div', children: [deepWrapper] });
+  }
+
+  const card = makeEl({
+    tag: 'div',
+    children: [
+      makeEl({ tag: 'div', text: 'fx workspace_snapshot' }),
+      makeEl({ tag: 'div', text: '{\n  \u201cmax_entries\u201d: 20,\n  \u201cdepth\u201d: 1\n}' }),
+      makeEl({ tag: 'div', text: 'Enter a function response', children: [deepWrapper] }),
+    ],
+  });
+
+  // Also test a second card using a contenteditable="true" editor box (CodeMirror-style)
+  const ceBox = makeEl({ tag: 'div', attrs: { contenteditable: 'true' }, isContentEditable: true });
+  const ceSendBtn = makeEl({ tag: 'button', text: 'Send', disabled: true });
+  const ceCard = makeEl({
+    tag: 'div',
+    children: [
+      makeEl({ tag: 'div', text: 'fx batch_read' }),
+      makeEl({ tag: 'div', text: '{"items":[{"path":"README.md"}]}' }),
+      makeEl({ tag: 'div', children: [ceBox, ceSendBtn] }),
+    ],
+  });
+
+  const root = makeEl({ children: [card, ceCard] });
+  const pending = bridge.extractPendingNativeFunctionCalls(root, ['workspace_snapshot', 'batch_read']);
+  assert.equal(pending.length, 2);
+  assert.equal(pending[0].tool, 'workspace_snapshot');
+  assert.deepEqual(pending[0].arguments, { max_entries: 20, depth: 1 });
+  assert.equal(pending[0].responseInputEl, bareInput);
+  assert.equal(pending[0].submitButtonEl, sendBtn);
+
+  assert.equal(pending[1].tool, 'batch_read');
+  assert.deepEqual(pending[1].arguments, { items: [{ path: 'README.md' }] });
+  assert.equal(pending[1].responseInputEl, ceBox);
+  assert.equal(pending[1].submitButtonEl, ceSendBtn);
+});
+
+test('extractPendingNativeFunctionCalls matches live AI Studio mat-expansion-panel where Material icon ligatures glue onto tool name without spaces', () => {
+  function makeEl({ tag = 'div', classes = [], attrs = {}, text = '', children = [], disabled = false }) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      disabled,
+      readOnly: false,
+      classList: { contains: (c) => classes.includes(c) },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      children: children.slice(),
+      parentNode: null,
+      _text: text,
+      // Real browser textContent joins adjacent sibling elements with NO whitespace!
+      get textContent() {
+        return [this._text, ...this.children.map((c) => c.textContent)].join('');
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const child of n.children) {
+            if (matches(child, sel)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    for (const c of node.children) c.parentNode = node;
+    return node;
+  }
+
+  function matches(n, sel) {
+    if (sel === 'button') return n.tagName === 'BUTTON';
+    if (sel === 'input') return n.tagName === 'INPUT';
+    if (sel === 'mat-expansion-panel-header') return n.tagName === 'MAT-EXPANSION-PANEL-HEADER';
+    if (sel === 'mat-panel-title') return n.tagName === 'MAT-PANEL-TITLE';
+    if (sel === 'span') return n.tagName === 'SPAN';
+    if (sel === 'pre') return n.tagName === 'PRE';
+    return false;
+  }
+
+  const responseInput = makeEl({
+    tag: 'input',
+    attrs: {
+      'aria-label': 'Enter a function response',
+      placeholder: 'Enter function response',
+    },
+  });
+  const sendBtn = makeEl({
+    tag: 'button',
+    classes: ['invalid', 'ms-button-primary'],
+    text: 'Send',
+    disabled: true,
+  });
+
+  // Exact ancestor structure captured from live AI Studio debug_21b2db2e.txt:
+  // button -> form.input-form -> div.mat-expansion-panel-body -> div.mat-expansion-panel-content
+  // -> div.mat-expansion-panel-content-wrapper -> mat-expansion-panel -> div.container
+  // -> ms-code-block -> ms-function-call-chunk
+  const panelHeader = makeEl({
+    tag: 'mat-expansion-panel-header',
+    children: [
+      makeEl({
+        tag: 'mat-panel-title',
+        // Notice zero whitespace between Material Symbols icon ligatures and tool name!
+        text: 'functionworkspace_snapshotdownloadcontent_copykeyboard_arrow_up',
+      }),
+    ],
+  });
+  const panelBody = makeEl({
+    tag: 'div',
+    classes: ['mat-expansion-panel-body'],
+    children: [
+      makeEl({ tag: 'pre', text: '{\n  "max_entries": 50,\n  "depth": 1\n}' }),
+      makeEl({
+        tag: 'form',
+        classes: ['input-form'],
+        children: [responseInput, sendBtn],
+      }),
+    ],
+  });
+  const matExpansionPanel = makeEl({
+    tag: 'mat-expansion-panel',
+    children: [
+      panelHeader,
+      makeEl({
+        tag: 'div',
+        classes: ['mat-expansion-panel-content-wrapper'],
+        children: [
+          makeEl({
+            tag: 'div',
+            classes: ['mat-expansion-panel-content'],
+            children: [panelBody],
+          }),
+        ],
+      }),
+    ],
+  });
+  const chunk = makeEl({
+    tag: 'ms-function-call-chunk',
+    children: [
+      makeEl({
+        tag: 'ms-code-block',
+        children: [makeEl({ tag: 'div', classes: ['container'], children: [matExpansionPanel] })],
+      }),
+    ],
+  });
+
+  const root = makeEl({ children: [chunk] });
+  const pending = bridge.extractPendingNativeFunctionCalls(root, [
+    'workspace_snapshot',
+    'code_outline',
+    'batch_read',
+  ]);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].tool, 'workspace_snapshot');
+  assert.deepEqual(pending[0].arguments, { max_entries: 50, depth: 1 });
+  assert.equal(pending[0].responseInputEl, responseInput);
+  assert.equal(pending[0].submitButtonEl, sendBtn);
+  assert.equal(pending[0].cardEl, matExpansionPanel);
 });
 
 console.log(`\nAll ${passed} AI Studio bridge tests passed.`);

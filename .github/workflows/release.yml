@@ -31,7 +31,7 @@ jobs:
             binary: target/aarch64-apple-darwin/release/gemlatch
             target: aarch64-apple-darwin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -74,7 +74,7 @@ jobs:
         run: cp "${{ matrix.binary }}" "${{ matrix.artifact }}"
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}
@@ -89,10 +89,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -107,39 +107,35 @@ jobs:
 
           # ---- Windows (unzip-and-run) ----
           WIN_DIR="gemlatch-${TAG}-windows-x86_64"
-          mkdir -p "build/${WIN_DIR}/scripts" "build/${WIN_DIR}/examples" "build/${WIN_DIR}/docs"
+          mkdir -p "build/${WIN_DIR}/docs"
           cp dist/gemlatch-windows-x86_64.exe "build/${WIN_DIR}/gemlatch.exe"
-          cp scripts/start.bat "build/${WIN_DIR}/start.bat"
-          cp scripts/start-delegate.bat "build/${WIN_DIR}/start-delegate.bat"
+          cp scripts/start-aistudio.bat "build/${WIN_DIR}/start-aistudio.bat"
+          cp gemlatch-aistudio.user.js "build/${WIN_DIR}/gemlatch-aistudio.user.js"
           cp allowlist.toml "build/${WIN_DIR}/allowlist.toml"
-          cp -r examples/. "build/${WIN_DIR}/examples/"
-          cp docs/*.md "build/${WIN_DIR}/docs/"
-          cp scripts/start.ps1 scripts/stop.ps1 scripts/rotate-key.ps1 scripts/verify-public.ps1 scripts/start-chrome.ps1 "build/${WIN_DIR}/scripts/"
-          cp README.md README.zh-CN.md LICENSE NOTICE "build/${WIN_DIR}/"
+          cp docs/aistudio-userscript.md "build/${WIN_DIR}/docs/aistudio-userscript.md"
+          cp README.md LICENSE NOTICE "build/${WIN_DIR}/"
           ( cd build && zip -r -X "../out/${WIN_DIR}.zip" "${WIN_DIR}" )
 
           # ---- Linux (unpack-and-run) ----
           LINUX_DIR="gemlatch-${TAG}-linux-x86_64"
-          mkdir -p "build/${LINUX_DIR}/examples" "build/${LINUX_DIR}/docs"
+          mkdir -p "build/${LINUX_DIR}/docs"
           cp dist/gemlatch-linux-x86_64 "build/${LINUX_DIR}/gemlatch"
           chmod +x "build/${LINUX_DIR}/gemlatch"
+          cp gemlatch-aistudio.user.js "build/${LINUX_DIR}/gemlatch-aistudio.user.js"
           cp allowlist.toml "build/${LINUX_DIR}/allowlist.toml"
-          cp -r examples/. "build/${LINUX_DIR}/examples/"
-          chmod +x "build/${LINUX_DIR}/examples/dispatch-delegate.sh"
-          cp docs/*.md "build/${LINUX_DIR}/docs/"
-          cp README.md README.zh-CN.md LICENSE NOTICE "build/${LINUX_DIR}/"
+          cp docs/aistudio-userscript.md "build/${LINUX_DIR}/docs/aistudio-userscript.md"
+          cp README.md LICENSE NOTICE "build/${LINUX_DIR}/"
           ( cd build && tar -czf "../out/${LINUX_DIR}.tar.gz" "${LINUX_DIR}" )
 
           # ---- macOS (unpack-and-run) ----
           MAC_DIR="gemlatch-${TAG}-macos-aarch64"
-          mkdir -p "build/${MAC_DIR}/examples" "build/${MAC_DIR}/docs"
+          mkdir -p "build/${MAC_DIR}/docs"
           cp dist/gemlatch-macos-aarch64 "build/${MAC_DIR}/gemlatch"
           chmod +x "build/${MAC_DIR}/gemlatch"
+          cp gemlatch-aistudio.user.js "build/${MAC_DIR}/gemlatch-aistudio.user.js"
           cp allowlist.toml "build/${MAC_DIR}/allowlist.toml"
-          cp -r examples/. "build/${MAC_DIR}/examples/"
-          chmod +x "build/${MAC_DIR}/examples/dispatch-delegate.sh"
-          cp docs/*.md "build/${MAC_DIR}/docs/"
-          cp README.md README.zh-CN.md LICENSE NOTICE "build/${MAC_DIR}/"
+          cp docs/aistudio-userscript.md "build/${MAC_DIR}/docs/aistudio-userscript.md"
+          cp README.md LICENSE NOTICE "build/${MAC_DIR}/"
           ( cd build && tar -czf "../out/${MAC_DIR}.tar.gz" "${MAC_DIR}" )
 
           # ---- Checksums for the three archives ----
@@ -151,7 +147,7 @@ jobs:
           cat out/SHA256SUMS.txt
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             out/*.zip
@@ -159,7 +155,7 @@ jobs:
             out/SHA256SUMS.txt
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             out/*.zip

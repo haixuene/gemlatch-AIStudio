@@ -1,98 +1,156 @@
-[简体中文](README.zh-CN.md) | **English**
+# GemLatch AI Studio Bridge
 
-# GemLatch
+让 **Google AI Studio (`aistudio.google.com`)** 通过**官方原生 `Function calling`** 直接读写你电脑上的本地文件夹（带沙箱隔离、敏感词脱敏、写操作弹窗审批、快照回滚）——**不用公网内网穿透，不用开代理隧道，纯本机直连**。
 
-[![CI](https://github.com/DicSeek/gemlatch/actions/workflows/ci.yml/badge.svg)](https://github.com/DicSeek/gemlatch/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/DicSeek/gemlatch?sort=semver)](https://github.com/DicSeek/gemlatch/releases/latest)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+---
 
-Let Claude Code, Cursor, or Antigravity delegate heavy repo work to Gemini Web while spending `0` host tokens waiting — or use Gemini Web directly as your local Coding Agent via official MCP Developer Mode.
+## 🍼 省流「奶人」版（零基础 3 分钟跑通）
 
-<p align="center">
-  <img src="docs/images/demo-2-subagent-split.gif" alt="GemLatch subagent delegation demo" width="820">
-</p>
-<p align="center">
-  <img src="docs/images/quota-comparison.png" alt="GemLatch quota comparison and dual-mode architecture" width="820">
-</p>
+完全不懂编程也能照着做完，总共只需要 **4 步**：
 
-## Prerequisites
+### 第 1 步：下载成品包（不用装编译环境）
 
-GemLatch relies on Google's official Custom MCP Apps / Gemini Apps Developer Mode ([gemini.google.com/devmode](https://gemini.google.com/devmode)). Per Google's requirements, **all four** are mandatory or the Developer Mode entry stays hidden:
+1. 打开本仓库顶部的 **Actions** → 左侧点 **Build Windows Bundle (AI Studio)** → 点最新一条绿勾记录。
+2. 滑到页面最底部的 **Artifacts**，下载 **`gemlatch-aistudio-windows-x64`** 并解压到一个文件夹（里面已经有编译好的 `gemlatch.exe` 和油猴脚本 `gemlatch-aistudio.user.js`）。
 
-1. **Gemini / Google Account UI language set to English** (`English` / `United States`).
-2. **Account and network in the US region, age 18+.**
-3. **Personal Google account only** (Google Workspace business/education accounts are not supported).
-4. **Gemini Apps Activity / History enabled.**
+### 第 2 步：在浏览器装油猴脚本
 
-Google also requires a **public HTTPS Streamable HTTP** endpoint (MCP `2025-03-26`–`2025-11-25`) — direct `localhost` URLs and legacy SSE are not accepted, so pair GemLatch with an HTTPS tunnel (`ngrok` recommended, or `cloudflared`). Optional `delegate` mode additionally requires Chrome launched with `--remote-debugging-port=9222` and a separate `--user-data-dir` (required since Chrome 136).
+1. 在 Chrome / Edge 扩展商店安装 **Tampermonkey（篡改猴）**。
+2. 打开浏览器扩展管理页（`chrome://extensions/` 或 `edge://extensions/`）→ 点 Tampermonkey 的 **详情**：
+   - 把 **网站访问权限** 改成「在所有网站上」或允许 `https://aistudio.google.com/*`；
+   - 打开 **允许运行用户脚本**（老版本浏览器是打开右上角「开发者模式」）。
+3. 点开油猴图标 → **添加新脚本** → 用记事本打开解压包里的 `gemlatch-aistudio.user.js`，**全选复制粘贴**进去 → 按 `Ctrl + S` 保存。
 
-## Installation
+### 第 3 步：在电脑上启动本地网关
 
-Download the archive for your platform from [GitHub Releases](https://github.com/DicSeek/gemlatch/releases/latest), extract it, and run:
+1. 进入刚才解压的文件夹，在空白处右键 **「在终端中打开」**（PowerShell）。
+2. 输入下面这行命令并回车（把路径换成你想让 AI 看的文件夹）：
+   ```powershell
+   .\gemlatch.exe --root "D:\你的文件夹" --port 3006
+   ```
+   > 💡 如果提示端口被占用（`os error 10048`），把 `3006` 换成 `3008` 就行，例如 `--port 3008`。
+3. 看到 `listening on 127.0.0.1:xxxx` 后**不要关这个黑框**。在同文件夹里会自动生成一个 **`secret.key`** 文件，用记事本打开复制里面那串 43 位字符。
 
-```bash
-# Linux / macOS — auto-creates ./secret.key (0600) on first run; Windows users can double-click start.bat
-./gemlatch --root /path/to/your/project --allowlist ./allowlist.toml --key-file ./secret.key
+### 第 4 步：在 AI Studio 里连上并开聊
+
+1. 打开 `https://aistudio.google.com/prompts/new_chat`，右下角会出现 **GemLatch AI Studio** 黑色面板。
+2. 填好本地地址（比如 `http://127.0.0.1:3006` 或 `3008`）和刚才复制的 `secret.key`，点蓝色的 **Connect & Sync**（首次会弹出油猴跨域授权框，点 **始终允许 `127.0.0.1`**）。看到 **`Connected (8 tools)`** 就连上了！
+3. 点面板里的蓝色按钮 **`Copy Declarations JSON`**。
+4. 在 AI Studio 页面里点 **Tools → Function calling → Edit**，把里面的默认内容全选清空，粘贴刚才复制的 JSON，点 **Save**。
+5. 直接跟模型说话（比如：*“帮我看看我本地文件夹里都有什么？”*）：
+   - **查文件 / 搜代码**等只读操作会自动跑完并自动点 `Send`；
+   - **修改文件 / 执行命令**等写操作默认会在右下角弹窗让你点 **Allow Once（允许一次）** 或 **Deny（拒绝）**，安全可控！
+
+### 🚑 新手常见问题一句话排雷
+
+- **右下角没出现黑色面板？** → 回去检查第 2 步的「允许运行用户脚本」和「网站访问权限」，改完刷新 AI Studio 页面。
+- **报 `os error 10048`？** → 端口被别的软件占用了，启动命令换 `--port 3008`，面板地址也改成 `http://127.0.0.1:3008`。
+- **模型弹出了 `fx ...` 卡片但没自动填？** → 先确认面板顶部显示 `Connected`，然后点面板里绿色的 **`Run Card Now`** 手动触发；如果还是没反应，展开面板底部的 **DOM Diagnostics** 点 **`Copy DOM Debug`** 提 Issue 即可。
+- **想换另一个文件夹给 AI 看？** → 不用重启黑框，直接在面板里把新路径填进 `Switch` 旁边输入框点切换即可。
+
+---
+
+## ⚙️ 开发者技术文档（Programmer Reference）
+
+### 架构概览
+
+```text
+Google AI Studio (https://aistudio.google.com)
+  │  Official Tools -> Function calling (native mat-expansion-panel / ms-function-call-chunk)
+  ▼
+Tampermonkey Userscript (gemlatch-aistudio.user.js v0.2.4)
+  │  1. Exports flattened FunctionDeclaration[] JSON (no $ref / $defs / additionalProperties)
+  │  2. Detects pending official Function Call cards (Send-button & Shadow-DOM-aware traversal)
+  │  3. Enforces human-in-the-loop approval for write/exec tools
+  │  4. Calls local /bridge/* via GM_xmlhttpRequest (Bearer secret.key)
+  │  5. Injects structured JSON response into official Function Response input & submits
+  ▼
+GemLatch Local Rust Gateway (http://127.0.0.1:<port>/bridge/*)
+  │  Delegates all tool execution to McpServer::guarded_call
+  │  Enforces: SandboxPath · Redactor · WriteFence · Snapshot/Rollback · ExecutionGuard · TaskBus
+  ▼
+Local Workspace (--root)
 ```
 
-For Windows PowerShell scripts (`start.ps1` / `stop.ps1` / `rotate-key.ps1`), building from source (`Rust 1.96+`), and tunnel setup, see [docs/setup.md](docs/setup.md).
+### 仓库结构
 
-## Quick Start
+```text
+.
+├── Cargo.toml                         # Rust 2024 (1.96+) 单二进制网关工程
+├── allowlist.toml                     # scoped_exec 命令白名单、脱敏与写围栏配置
+├── gemlatch-aistudio.user.js          # Google AI Studio 油猴桥接脚本 (v0.2.4)
+├── package.json                       # 零依赖 Node >= 22 预览与单测脚本入口
+├── docs/
+│   └── aistudio-userscript.md         # AI Studio 桥接详细中文说明
+├── scripts/
+│   ├── start-aistudio.bat             # Windows 快捷启动脚本（兼容中文路径）
+│   └── preview-server.mjs             # 本地预览与脚本分发页（默认端口 3000）
+├── src/
+│   ├── main.rs                        # 入口与路由挂载
+│   ├── main/
+│   │   ├── auth.rs                    # 回环校验、Origin 白名单、Bearer 常量时间鉴权
+│   │   ├── bridge.rs                  # /bridge/* HTTP API 与 JSON Schema 展平
+│   │   ├── server.rs                  # Axum HTTP 服务组装
+│   │   └── tests.rs                   # 含 /bridge/* 鉴权与执行集成测试
+│   ├── tools/                         # 8 个默认沙箱工具 + 可选扩展工具
+│   ├── sandbox.rs / redactor.rs / write_fence.rs / snapshot.rs / ...
+├── tests/
+│   ├── aistudio_bridge_test.js        # 油猴脚本纯逻辑与真实 AI Studio DOM 回归测试
+│   └── *.rs                           # Rust 核心沙箱与工具集成测试
+└── .github/workflows/
+    ├── build-windows.yml              # 云端编译 Windows 成品包（Node 24 Actions）
+    ├── ci.yml                         # 跨平台 Rust test/fmt/clippy + Userscript 测试
+    └── release.yml                    # Tag 触发三平台发布包与构建溯源证明
+```
 
-1. **Expose the gateway over HTTPS**: start `gemlatch` (port `3006`) and run `ngrok http 127.0.0.1:3006` (or `cloudflared tunnel --url http://127.0.0.1:3006`), then combine your domain with the auto-generated 43-char key in `./secret.key` (or `.runtime/secret.key` when using Windows `start.bat` / `scripts/start.ps1`): `https://<your-domain>/mcp/<key>`.
-2. **Open Developer Mode in Gemini Web**: switch your Google account language to English (US), open [gemini.google.com](https://gemini.google.com), and click `</> Developer Mode` in the sidebar under **Preferences**.
-3. **Register the Custom MCP App**: paste your full `https://.../mcp/<key>` URL, select `Streamable HTTP`, and save — confirm **8 tools** appear by default (`9` with `--enable-shell-exec`, `10` with `--enable-delegate`, up to `12` with `--enable-read-image`).
-4. **Run your first local Coding Agent task**: open a new Gemini Web chat, mention `@<Your App Name>` once (not needed on follow-up turns in the same chat), and ask Gemini to inspect your repo with `workspace_snapshot` or `code_outline`. Mutating tools trigger Gemini's native **Allow / Deny** card.
-5. **Run your first subagent task (optional)**: start with `--enable-delegate`, launch Chrome with `--remote-debugging-port=9222 --user-data-dir=<dir>` (signed in to Gemini), and run `gemlatch delegate --task-file task.md --mention <AppName> --new-chat --format json`.
-6. **Wire up your host agent for automatic delegation**: run `gemlatch install-rule --agent antigravity --mention <AppName>` (also supports `claude` / `cursor` — writes the rule file with resolved absolute paths and app name), then **start a new chat** in your host agent so it loads the rule automatically. On Windows, double-click `start-delegate.bat` to start Mode 2 and auto-launch debug Chrome (the first time you switch from 8 to 10 tools, refresh/save the app once in Developer Mode).
+### 从源码编译与运行
 
-> [!IMPORTANT]
-> - **You must mention `@<Your App Name>` to invoke MCP tools**: in Gemini Web, include `@<Your App Name>` (the exact Custom MCP App name you registered in Developer Mode) in the **first message of every new chat** to activate GemLatch tools; follow-up turns in the same chat do not need `@`. In `delegate` / `install-rule`, pass the same name without `@` via `--mention <AppName>`.
-> - **Host-agent auto-delegation requires installing the rule + opening a new chat**: after running Step 6 (`gemlatch install-rule`), open a new conversation in Antigravity, Claude Code, or Cursor for automatic delegation to take effect.
+要求：**Rust 1.96+（Edition 2024）**、**Node.js 22+**（仅用于运行油猴单测或预览服务）。
 
-> **Troubleshooting**: For Mode 1 (Local Coding Agent), run `gemlatch doctor --skip-cdp` to check the local gateway (on Windows, run `.\scripts\verify-public.ps1 -FullSmoke` to verify the public HTTPS tunnel); for Mode 2 (`--enable-delegate`), run `gemlatch doctor` for an end-to-end check.
+```bash
+# 1. 编译 Release 二进制
+cargo build --release
 
-## Two Modes
+# 2. 启动本地网关（默认沙箱模式，仅开放 --root 内路径）
+./target/release/gemlatch --root /path/to/repo --port 3006
 
-### Local Coding Agent (Default Safe Mode)
+# 可选高级参数：
+#   --unrestricted-fs    放开跨目录绝对路径访问（allowlist.toml 与 secret.key 仍受保护）
+#   --enable-shell-exec  启用非沙箱 OS Shell 工具（强烈建议配合面板 Write 审批）
+#   --enable-delegate    启用 TaskBus 委派轮询（/bridge/tasks）
 
-Chat with Gemini Web about your local repo over official Streamable HTTP MCP with zero browser automation. The default mode exposes **8 sandboxed tools** under `--root`, including file creation with `safe_patch` (`create: true`), allowlisted commands with `scoped_exec`, and atomic snapshot restoration with `rollback_last`. Use `gemlatch workspace set <dir>` to switch projects without a restart. See [docs/reference.md](docs/reference.md).
+# 3. 运行测试
+cargo test --locked
+npm run build   # 等价于 node --check + node tests/aistudio_bridge_test.js
+```
 
-- **Protocol-safe secret redaction** runs by default in v0.6.0 and is configured under `[redaction]` in `allowlist.toml`. Read tools refuse to open sensitive files such as `.env*`, `id_rsa*`, `*.pem`, and `*.key` by default. `safe_patch` rejects writes that introduce `[REDACTED` placeholders.
-- **Write fences** in `safe_patch` enforce `allowed_write_globs` and `forbidden_paths`. For **optimistic concurrency**, pass the 16 hex digits from a `batch_read` `sha256:<16hex>` header as `expected_sha256` to reject stale edits before the batch writes.
-- **External read-only roots** configured with `--read-root <alias=DIR>` now cover `workspace_snapshot`, `code_outline`, `code_search`, and `batch_read`. Clients that render MCP `ImageContent` can also use `--enable-read-image` to opt in to `read_image` for these roots.
-- **Declaration ranges** in `code_outline` show 1-based `Lstart-Lend` lines for Rust and TS/TSX using pure Rust parsers with zero C dependencies. `git_diff` adds a budgeted **`[SYMBOL SUMMARY]`** that flags public API changes.
-- **Deterministic preflight** with `workspace_snapshot(include_preflight=true)` checks Git state, project manifests and lockfiles, and CI workflow triggers without invoking a shell.
+### `/bridge/*` 本地 HTTP 接口与安全模型
 
-### Subagent Delegation (`--enable-delegate`)
+所有 `/bridge/*` 端点均经过 `authenticate_bridge` 中间件强制校验：
+1. **仅限本机回环**：校验 `ConnectInfo<SocketAddr>.ip().is_loopback()`；
+2. **禁止反向代理转发头**：拒绝携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 的请求；
+3. **严格 `Host` 与 `Origin` 白名单**：`Host` 必须为 `127.0.0.1` / `localhost` / `[::1]`；`Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`；
+4. **常量时间 Bearer 鉴权**：使用 `subtle::ConstantTimeEq` 校验 `Authorization: Bearer <secret.key>`；
+5. **全链路工具防护**：`/bridge/tools/call` 直接复用 `McpServer::guarded_call`，不绕过任何沙箱、脱敏、写围栏或超时限制。
 
-This mode adds `get_pending_task`, `report_task_done`, and loopback Chrome CDP for single-command delegation from Claude Code, Cursor, or Antigravity. `gemlatch delegate --attach <FILE>` sends local images, PDFs, or documents directly to Gemini Web. Tool calls use official MCP, and the host receives a JSON report of up to 3 KiB while spending `0` tokens waiting. The signed-in browser handles credentials. Sign-in blocks, CAPTCHA, and Allow/Deny timeouts return `needs_human` (exit code `4`). Run `gemlatch doctor` to check the gateway, delegation, Chrome CDP, and Gemini Web readiness. See [docs/delegate-guide.md](docs/delegate-guide.md).
+| 端点 | 方法 | 作用 |
+| --- | --- | --- |
+| `/bridge/health` | `GET` | 返回网关版本、当前 `--root`、安全模式、工具数量与开关状态 |
+| `/bridge/tools` | `GET` | 返回完整工具定义、JSON Schema、只读注解（`readOnlyHint`）及指令 |
+| `/bridge/tools/declarations` | `GET` | 导出 AI Studio 兼容的 `FunctionDeclaration[]`（自动展开 `$ref`/`$defs`、解包可空联合类型、移除 `additionalProperties`/`format` 并省略空 `parameters`） |
+| `/bridge/tools/call` | `POST` | 执行指定工具（`{"name": "...", "arguments": {...}}`）并返回脱敏结果 |
+| `/bridge/workspace` | `GET` / `POST` | 查询或热切换当前工作区根目录 |
+| `/bridge/tasks` | `GET` | 查询当前委派任务状态（仅 `--enable-delegate` 时返回数据） |
+| `/bridge/abort` | `POST` | 立即中止当前所有运行中的子进程与工具调用 |
 
-- **Worktree isolation** in v0.6.0 uses `--isolate` to create a clean `git worktree` outside the repository from `HEAD` or `--base-ref`. Use `--export-patch-only` to export a patch or `--share-cargo-target` to reuse the original Cargo build directory. When the task commits changes, the report includes `isolation_branch`, `commit_sha`, and a `git cherry-pick` command. Failed-task patches are saved under `.runtime/<port>/reports/`.
-- **Detached execution** with `--detach` returns a task ID and worker PID. `gemlatch wait <task_id>` reads the report over loopback with `0` host tokens spent waiting. The gateway recovers orphaned leases after a crash.
-- **Per-task write fences** from `--allow-write` and `--forbid-write` further constrain `safe_patch` alongside the gateway's write fences.
-- **Global model cooldowns** persist across workspaces. A rate-limited dispatch returns `rate_limited` (exit code `15`) with `retry_after_sec`.
+### 卡片识别机制与 DOM 适配
 
-## Documentation
+- **三段式无侵入探测**：`gemlatch-aistudio.user.js` 优先从页面可见的 `Send` / `Submit` 按钮出发，跨 Shadow DOM 向上回溯至 `mat-expansion-panel` / `ms-function-call-chunk` 卡片节点，自动兼容 Angular Material 图标连字（如 `functionworkspace_snapshotdownload` 无空格拼接）、裸 `<input>`、`textarea` 与 `contenteditable` 编辑器。
+- **在线诊断与热覆盖**：当 Google 更新 AI Studio 前端 DOM 时，可在面板底部展开 **DOM Diagnostics & Selector Overrides**：
+  - 点击 **Probe DOM** 查看当前生成态、按钮数与卡片匹配数；
+  - 点击 **Copy DOM Debug** 导出**已脱敏的结构快照**（不含 `secret.key` 与正文内容）；
+  - 通过 JSON 选择器覆盖实时修正，或切换为 **Auto / Text Protocol Only (`<<<GL_CALL_{nonce}>>>`)** 兜底协议。
 
-| Document | Description |
-|---|---|
-| [docs/setup.md](docs/setup.md) | Prebuilt archives, source builds, Windows scripts, ngrok/cloudflared, Gemini Web connection, testing, and troubleshooting |
-| [docs/reference.md](docs/reference.md) | Dual-mode architecture, 8 default and 4 opt-in tools, `allowlist.toml` and `extra_read_roots`, secret redaction, write fences, compare-and-swap (CAS), symbol summaries, and preflight |
-| [docs/delegate-guide.md](docs/delegate-guide.md) | Chrome 136 CDP setup, `--ui-mode` and `--web-model` gates, acceptance, cross-review, batch queues, `--isolate`, `--detach` and `wait`, exit codes including `15`, and `selectors.toml` |
-| [docs/internal/cdp-findings.md](docs/internal/cdp-findings.md) | Internal developer reference: Chrome CDP contract and DOM selector baseline |
-| [examples/README.md](examples/README.md) | Multi-language `allowlist` variants, host-agent rules, and dispatch script templates |
-| [CHANGELOG.md](CHANGELOG.md) | Release history and version-by-version changes |
+### License
 
-## Ecosystem
-
-| Project | Role |
-|---|---|
-| GemLatch | Single-binary MCP gateway for local coding and multimodal Gemini Web delegation. |
-| OrchRuntime | SQLite-backed DAG scheduling for concurrent Codex and GemLatch tasks. [DicSeek/orch-runtime](https://github.com/DicSeek/orch-runtime) |
-| tracejit | Deterministic repository preflight, encrypted traces, and release compliance gates. [DicSeek/tracejit](https://github.com/DicSeek/tracejit) |
-| mergetx | Rust declaration-level three-way merges, Cargo validation, and atomic Git ref updates. [DicSeek/mergetx](https://github.com/DicSeek/mergetx) |
-
-## License
-
-GNU GPLv3 (`GPL-3.0-only`) — see [LICENSE](LICENSE).
+本项目基于 **GPL-3.0-only** 开源协议发布，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。

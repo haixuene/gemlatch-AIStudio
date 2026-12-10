@@ -6,7 +6,7 @@
 
 ```text
 Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
-  ↕ Tampermonkey 油猴脚本（gemlatch-aistudio.user.js v0.2.0）
+  ↕ Tampermonkey 油猴脚本（gemlatch-aistudio.user.js v0.2.4）
   ↕ 自动识别原生 Function Call 卡片 → 审批 → 调本地网关 → 填入 JSON 回执并提交
 本地 GemLatch 网关（http://127.0.0.1:3006/bridge/*）
   ↕ 复用全部核心能力：SandboxPath / Redactor / WriteFence / Snapshot / ExecutionGuard / TaskBus
@@ -15,12 +15,18 @@ Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
 
 ## 快速开始（官方 Function Calling 模式）
 
-### 1. 编译并启动本地 GemLatch 网关
+### 1. 启动本地 GemLatch 网关
 
-```bash
-cargo build --release
-./target/release/gemlatch --root /path/to/your/repo --port 3006
-```
+- **云端构建（推荐，无需本机装 Rust）**：在 GitHub 仓库的 **Actions → Build Windows Bundle (AI Studio)** 下载 `gemlatch-aistudio-windows-x64` 成品包并解压，运行：
+  ```powershell
+  .\gemlatch.exe --root "D:\your\project" --port 3006
+  ```
+  如果 `3006` 端口被占用，可改用 `--port 3008`（面板地址同步改成 `http://127.0.0.1:3008`）。
+- **本地自行编译**：
+  ```bash
+  cargo build --release
+  ./target/release/gemlatch --root /path/to/your/repo --port 3006
+  ```
 
 如需测试任务总线（供主 Agent 通过 `gemlatch task submit` 向 AI Studio 自动派发任务），加上 `--enable-delegate`。启动后会生成 43 位随机密钥 `secret.key`。
 
@@ -45,7 +51,7 @@ cargo build --release
 - 模型触发官方 **Function call** 卡片后：
   - **只读工具**（`workspace_snapshot`、`code_outline`、`code_search`、`batch_read`、`git_diff`）自动执行并把结构化 JSON 填入官方 **Function response** 框后自动提交；
   - **写入/执行类工具**（`safe_patch`、`scoped_exec`、`shell_exec`、`rollback_last`）默认在面板内弹出审批卡片（**Allow Once / Allow Writes (Session) / Deny**），确认后才真正执行。
-- 如果 Google 调整了 AI Studio 卡片的 DOM 结构，可在底部折叠栏点 **Probe DOM** 查看 `nativeCards` 匹配数，并通过 JSON 选择器覆盖实时微调（或临时切换为 `Auto` / `Text Protocol Only` 兜底模式）。
+- 如需立刻手动触发当前页面上的卡片，可直接点面板里的绿色 **Run Card Now**；若 Google 调整了 AI Studio 卡片结构，可在底部折叠栏点 **Probe DOM** 或 **Copy DOM Debug** 查看/导出脱敏结构信息并微调选择器（或临时切换为 `Auto` / `Text Protocol Only` 兜底模式）。
 
 ## 本地桥接接口一览
 
