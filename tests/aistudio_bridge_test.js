@@ -293,4 +293,186 @@ test('extractAssistantReplies skips user turns and strips thinking chunks', () =
   assert.equal(bridge.isGeneratingState(generatingDoc), true);
 });
 
+test('convertToolsToAiStudioDeclarations flattens $ref, unwraps nullable unions, strips unsupported keys, and omits empty parameters', () => {
+  const mcpTools = [
+    {
+      name: 'batch_read',
+      description: 'Read multiple file ranges.',
+      inputSchema: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        additionalProperties: false,
+        $defs: {
+          ReadItem: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              path: { type: 'string' },
+              start_line: { type: ['integer', 'null'], format: 'uint', minimum: 0 },
+            },
+            required: ['path'],
+          },
+        },
+        properties: {
+          items: {
+            type: 'array',
+            items: { $ref: '#/$defs/ReadItem' },
+          },
+        },
+        required: ['items'],
+      },
+    },
+    {
+      name: 'shell_exec',
+      description: 'Run shell command.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          command: { type: 'string' },
+          shell: {
+            description: 'Shell engine',
+            anyOf: [
+              { oneOf: [{ const: 'sh' }, { const: 'powershell' }] },
+              { type: 'null' },
+            ],
+          },
+        },
+        required: ['command'],
+      },
+    },
+    {
+      name: 'empty_tool',
+      description: 'No arguments.',
+      inputSchema: { type: 'object', properties: {} },
+    },
+  ];
+
+  const decls = bridge.convertToolsToAiStudioDeclarations(mcpTools);
+  assert.equal(decls.length, 3);
+  const serialized = JSON.stringify(decls);
+  assert.ok(!serialized.includes('$ref'));
+  assert.ok(!serialized.includes('$defs'));
+  assert.ok(!serialized.includes('additionalProperties'));
+  assert.equal(decls[0].parameters.type, 'object');
+  assert.equal(decls[0].parameters.properties.items.items.properties.path.type, 'string');
+  assert.equal(decls[0].parameters.properties.items.items.properties.start_line.type, 'integer');
+  assert.deepEqual(decls[1].parameters.properties.shell.enum, ['sh', 'powershell']);
+  assert.equal(decls[1].parameters.properties.shell.description, 'Shell engine');
+  assert.equal('parameters' in decls[2], false);
+});
+
+test('buildNativeSystemPrompt omits text-protocol delimiters', () => {
+  const prompt = bridge.buildNativeSystemPrompt(sampleToolsPayload, { workspaceRoot: '/tmp/repo' });
+  assert.ok(prompt.includes('native Function Calling'));
+  assert.ok(prompt.includes('/tmp/repo'));
+  assert.ok(!prompt.includes('<<<GL_CALL_'));
+});
+
+test('formatNativeFunctionResponse always outputs valid JSON object even when truncated or denied', () => {
+  const okJson = JSON.parse(
+    bridge.formatNativeFunctionResponse({
+      tool: 'workspace_snapshot',
+      ok: true,
+      is_error: false,
+      content: [{ type: 'text', text: 'A'.repeat(2000) }],
+    }, 600)
+  );
+  assert.equal(okJson.ok, true);
+  assert.equal(okJson.tool, 'workspace_snapshot');
+  assert.equal(okJson.truncated, true);
+  assert.ok(okJson.output.includes('[bridge output truncated'));
+
+  const deniedJson = JSON.parse(
+    bridge.formatNativeFunctionResponse({
+      tool: 'safe_patch',
+      ok: false,
+      is_error: true,
+      denied: true,
+      error: 'User declined.',
+    })
+  );
+  assert.equal(deniedJson.ok, false);
+  assert.equal(deniedJson.denied, true);
+});
+
+test('extractPendingNativeFunctionCalls detects official AI Studio function call cards and skips prompt box', () => {
+  function makeEl({ tag = 'div', classes = [], attrs = {}, text = '', children = [], disabled = false }) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      disabled,
+      readOnly: false,
+      classList: { contains: (c) => classes.includes(c) },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      children: children.slice(),
+      parentNode: null,
+      _text: text,
+      get textContent() {
+        return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join('\n');
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const child of n.children) {
+            if (matches(child, sel)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    for (const c of node.children) c.parentNode = node;
+    return node;
+  }
+
+  function matches(n, sel) {
+    if (sel === 'ms-function-call-chunk') return n.tagName === 'MS-FUNCTION-CALL-CHUNK';
+    if (sel === '.function-name') return n.classList.contains('function-name');
+    if (sel === 'pre') return n.tagName === 'PRE';
+    if (sel === 'textarea') return n.tagName === 'TEXTAREA';
+    if (sel === 'button') return n.tagName === 'BUTTON';
+    if (sel === 'button[aria-label*="Submit" i]') {
+      return n.tagName === 'BUTTON' && /submit/i.test(n.getAttribute('aria-label') || '');
+    }
+    if (sel === 'ms-prompt-box textarea') return n.getAttribute('data-main-prompt') === 'true';
+    return false;
+  }
+
+  const mainPrompt = makeEl({ tag: 'textarea', attrs: { 'data-main-prompt': 'true' } });
+  const respTextarea = makeEl({ tag: 'textarea', attrs: { 'aria-label': 'Function response' } });
+  const submitBtn = makeEl({ tag: 'button', attrs: { 'aria-label': 'Submit function response' }, text: 'Submit' });
+  const activeCard = makeEl({
+    tag: 'ms-function-call-chunk',
+    children: [
+      makeEl({ tag: 'div', classes: ['function-name'], text: 'batch_read' }),
+      makeEl({ tag: 'pre', text: '{"items":[{"path":"Cargo.toml","start_line":1,"end_line":20}]}' }),
+      respTextarea,
+      submitBtn,
+    ],
+  });
+  const alreadySubmittedCard = makeEl({
+    tag: 'ms-function-call-chunk',
+    children: [
+      makeEl({ tag: 'div', classes: ['function-name'], text: 'workspace_snapshot' }),
+      makeEl({ tag: 'pre', text: '{}' }),
+      makeEl({ tag: 'textarea', disabled: true }),
+      makeEl({ tag: 'button', text: 'Submit', disabled: true }),
+    ],
+  });
+
+  const root = makeEl({ children: [alreadySubmittedCard, activeCard, mainPrompt] });
+  const pending = bridge.extractPendingNativeFunctionCalls(root, ['workspace_snapshot', 'batch_read']);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].tool, 'batch_read');
+  assert.deepEqual(pending[0].arguments, {
+    items: [{ path: 'Cargo.toml', start_line: 1, end_line: 20 }],
+  });
+  assert.equal(pending[0].responseInputEl, respTextarea);
+  assert.equal(pending[0].submitButtonEl, submitBtn);
+});
+
 console.log(`\nAll ${passed} AI Studio bridge tests passed.`);

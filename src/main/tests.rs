@@ -472,7 +472,7 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
         "health_ok: {health_ok}"
     );
 
-    // 5. GET /bridge/tools with allowed Origin -> 200
+    // 5. GET /bridge/tools and /bridge/tools/declarations with allowed Origin -> 200
     let tools_ok = send_raw_http(
         addr,
         &format!(
@@ -483,6 +483,24 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
     assert!(
         tools_ok.starts_with("HTTP/1.1 200") && tools_ok.contains("\"workspace_snapshot\""),
         "tools_ok: {tools_ok}"
+    );
+
+    let decls_ok = send_raw_http(
+        addr,
+        &format!(
+            "GET /bridge/tools/declarations HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key_str}\r\nOrigin: https://aistudio.google.com\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        decls_ok.starts_with("HTTP/1.1 200")
+            && decls_ok.contains("\"declarations\"")
+            && decls_ok.contains("\"batch_read\"")
+            && decls_ok.contains("\"start_line\"")
+            && !decls_ok.contains("\"$ref\"")
+            && !decls_ok.contains("\"$defs\"")
+            && !decls_ok.contains("\"additionalProperties\""),
+        "decls_ok: {decls_ok}"
     );
 
     // 6. POST /bridge/tools/call executes workspace_snapshot -> 200
