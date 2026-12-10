@@ -39,13 +39,13 @@
 
 ### 第 4 步：在 AI Studio 里连上并开聊
 
-1. 打开 `https://aistudio.google.com/prompts/new_chat`，右下角会出现 **GemLatch AI Studio** 黑色面板。
-2. 填好本地地址（比如 `http://127.0.0.1:3006` 或 `3008`）和刚才复制的 `secret.key`，点蓝色的 **Connect & Sync**（首次会弹出油猴跨域授权框，点 **始终允许 `127.0.0.1`**）。看到 **`Connected (8 tools)`** 就连上了！
-3. 点面板里的蓝色按钮 **`Copy Declarations JSON`**。
+1. 打开 `https://aistudio.google.com/prompts/new_chat`，右下角会出现 **GemLatch AI Studio** 黑色面板（中文浏览器自动显示中文界面，点面板右上角 **`EN` / `中文`** 可随时一键切换中英文）。
+2. 填好本地地址（比如 `http://127.0.0.1:3006` 或 `3008`）和刚才复制的 `secret.key`，点蓝色的 **连接并同步（Connect & Sync）**（首次会弹出油猴跨域授权框，点 **始终允许 `127.0.0.1`**）。看到 **`已连接 (8 个工具)`** 就连上了！
+3. 点面板里的蓝色按钮 **`复制 Declarations JSON`**。
 4. 在 AI Studio 页面里点 **Tools → Function calling → Edit**，把里面的默认内容全选清空，粘贴刚才复制的 JSON，点 **Save**。
 5. 直接跟模型说话（比如：*“帮我看看我本地文件夹里都有什么？”*）：
    - **查文件 / 搜代码**等只读操作会自动跑完并自动点 `Send`；
-   - **修改文件 / 执行命令**等写操作默认会在右下角弹窗让你点 **Allow Once（允许一次）** 或 **Deny（拒绝）**，安全可控！
+   - **修改文件 / 执行命令**等写操作默认会在右下角弹窗让你点 **允许本次** 或 **拒绝**，安全可控！
 
 ### 🚑 新手常见问题一句话排雷
 
@@ -65,10 +65,10 @@
 Google AI Studio (https://aistudio.google.com)
   │  Official Tools -> Function calling (native mat-expansion-panel / ms-function-call-chunk)
   ▼
-Tampermonkey Userscript (gemlatch-aistudio.user.js v0.2.4)
+Tampermonkey Userscript (gemlatch-aistudio.user.js v0.2.5)
   │  1. Exports flattened FunctionDeclaration[] JSON (no $ref / $defs / additionalProperties)
   │  2. Detects pending official Function Call cards (Send-button & Shadow-DOM-aware traversal)
-  │  3. Enforces human-in-the-loop approval for write/exec tools
+  │  3. Enforces human-in-the-loop approval for write/exec tools (built-in ZH/EN live UI toggle)
   │  4. Calls local /bridge/* via GM_xmlhttpRequest (Bearer secret.key)
   │  5. Injects structured JSON response into official Function Response input & submits
   ▼
@@ -85,7 +85,7 @@ Local Workspace (--root)
 .
 ├── Cargo.toml                         # Rust 2024 (1.96+) 单二进制网关工程
 ├── allowlist.toml                     # scoped_exec 命令白名单、脱敏与写围栏配置
-├── gemlatch-aistudio.user.js          # Google AI Studio 油猴桥接脚本 (v0.2.4)
+├── gemlatch-aistudio.user.js          # Google AI Studio 油猴桥接脚本 (v0.2.5，内置中英切换)
 ├── package.json                       # 零依赖 Node >= 22 预览与单测脚本入口
 ├── docs/
 │   └── aistudio-userscript.md         # AI Studio 桥接详细中文说明

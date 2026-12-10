@@ -784,4 +784,16 @@ test('extractPendingNativeFunctionCalls matches live AI Studio mat-expansion-pan
   assert.equal(pending[0].cardEl, matExpansionPanel);
 });
 
+test('I18N zh/en dictionaries have 100% key parity and interpolate placeholders cleanly', () => {
+  const zhKeys = Object.keys(bridge.I18N.zh).sort();
+  const enKeys = Object.keys(bridge.I18N.en).sort();
+  assert.deepEqual(zhKeys, enKeys);
+  assert.equal(bridge.translate('zh', 'statusConnected', { count: 8 }), '已连接 (8 个工具)');
+  assert.equal(bridge.translate('en', 'statusConnected', { count: 8 }), 'Connected (8 tools)');
+  assert.equal(bridge.translate('zh', 'btnConnect'), '连接并同步');
+  assert.equal(bridge.translate('en', 'btnConnect'), 'Connect & Sync');
+  assert.equal(bridge.detectDefaultLang('zh'), 'zh');
+  assert.equal(bridge.detectDefaultLang('en'), 'en');
+});
+
 console.log(`\nAll ${passed} AI Studio bridge tests passed.`);

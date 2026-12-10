@@ -6,7 +6,7 @@
 
 ```text
 Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
-  ↕ Tampermonkey 油猴脚本（gemlatch-aistudio.user.js v0.2.4）
+  ↕ Tampermonkey 油猴脚本（gemlatch-aistudio.user.js v0.2.5，内置中文/EN 一键切换）
   ↕ 自动识别原生 Function Call 卡片 → 审批 → 调本地网关 → 填入 JSON 回执并提交
 本地 GemLatch 网关（http://127.0.0.1:3006/bridge/*）
   ↕ 复用全部核心能力：SandboxPath / Redactor / WriteFence / Snapshot / ExecutionGuard / TaskBus

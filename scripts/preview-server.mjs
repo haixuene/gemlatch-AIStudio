@@ -163,7 +163,7 @@ function renderIndexHtml() {
         <h2>2. 本地启动 GemLatch 网关</h2>
         <p style="margin:0;font-size:13px;color:#94a3b8;">在解压目录或编译后目录运行网关（自动生成 <code>secret.key</code>；端口冲突可改 <code>--port 3008</code>）：</p>
         <pre># Windows（Actions 下载的成品包）
-.\gemlatch.exe --root "D:\你的文件夹" --port 3006
+.\\gemlatch.exe --root "D:\\你的文件夹" --port 3006
 
 # Linux / macOS（源码编译）
 cargo build --release &amp;&amp; ./target/release/gemlatch --root /path/to/repo --port 3006</pre>

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GemLatch AI Studio Bridge
 // @namespace    https://github.com/gemlatch
-// @version      0.2.4
+// @version      0.2.5
 // @description  Connect Google AI Studio (Official Function Calling & text fallback) to local GemLatch workspace tools via authenticated localhost bridge.
 // @match        https://aistudio.google.com/*
 // @grant        GM_xmlhttpRequest
@@ -16,7 +16,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '0.2.4';
+  const SCRIPT_VERSION = '0.2.5';
   const STORAGE_KEY = 'gemlatch_aistudio_config_v2';
 
   const DEFAULT_SELECTORS = {
@@ -122,6 +122,7 @@
   const DEFAULT_CONFIG = {
     baseUrl: 'http://127.0.0.1:3006',
     secretKey: '',
+    lang: '', // '' = auto-detect from browser, or 'zh' | 'en'
     protocolMode: 'native', // 'native' | 'auto' | 'text'
     autoLoop: true,
     approvalMode: 'writes', // 'writes' | 'all' | 'auto'
@@ -132,6 +133,212 @@
     collapsed: false,
     selectorOverrides: {},
   };
+
+  const I18N = {
+    zh: {
+      langSwitchBtn: 'EN',
+      langSwitchTitle: 'Switch to English',
+      minimizeBtn: '最小化',
+      statusNotConnected: '未连接',
+      statusConnecting: '正在连接...',
+      statusConnected: '已连接 ({count} 个工具)',
+      statusError: '错误：{msg}',
+      statusAborted: '已中止 / 空闲',
+      statusAwaitingApproval: '等待审批：{tool}',
+      statusRunningTool: '正在执行 {tool}...',
+      statusMaxTurns: '已达最大连续轮数（已暂停）',
+      statusSubmittedNative: '已提交 {count} 个官方回执（第 {turn}/{max} 轮）',
+      statusSentText: '已发送 {count} 个工具结果（第 {turn}/{max} 轮）',
+      statusSendFailed: '发送工具结果失败',
+      secConnection: '本地网关连接',
+      phSecretKey: '粘贴 43 位 secret.key',
+      phWorkspace: '输入要切换的本地文件夹路径...',
+      btnConnect: '连接并同步',
+      btnAbort: '立即中止',
+      btnResetLoop: '重置循环',
+      btnSwitch: '切换目录',
+      secProtocol: '官方 Function Calling 与协议',
+      modeNative: '模式：官方 Function Calling（推荐）',
+      modeAuto: '模式：自动（官方卡片 + 文本兜底）',
+      modeText: '模式：纯文本协议（<<<GL_CALL>>>）',
+      btnCopyDecls: '复制 Declarations JSON',
+      btnRunCardNow: '立即执行当前卡片',
+      btnInjectSys: '注入系统提示词',
+      btnCopySys: '复制系统提示词',
+      btnNewNonce: '换新 Nonce',
+      approvalWrites: '审批：写入/执行时弹窗询问（推荐）',
+      approvalAll: '审批：每次调用工具都弹窗询问',
+      approvalAuto: '审批：全部自动放行（谨慎）',
+      lblAutoLoop: '自动循环',
+      lblMaxTurns: '最大轮数',
+      lblDelegate: '轮询委派任务总线 (--enable-delegate)',
+      secLogs: '运行日志',
+      secDiagnostics: 'DOM 诊断与选择器覆盖',
+      btnProbeDom: '检测页面元素',
+      btnCopyDomDebug: '复制脱敏诊断 JSON',
+      btnSaveSelectors: '保存自定义选择器',
+      btnResetDefaults: '恢复默认',
+      approvalTitle: '需要人工确认 ({risk})：{tool}',
+      btnAllowOnce: '允许本次',
+      btnAllowWritesSession: '本会话放行写入',
+      btnDeny: '拒绝',
+      riskRead: '只读',
+      riskWrite: '写入/执行',
+      logConnected: '已连接本地 GemLatch v{version}（{root}）',
+      logConnectFailed: '连接失败：{msg}',
+      logWorkspaceEmpty: '工作区路径不能为空',
+      logWorkspaceSwitched: '已切换本地目录至 {root}',
+      logWorkspaceFailed: '切换目录失败：{msg}',
+      logCopiedDecls: '已复制 {count} 个官方 Function Declarations JSON — 请粘贴到 Tools → Function calling → Edit',
+      logCopyDeclsFailed: '复制 Declarations JSON 失败：{msg}',
+      logCopiedSysNative: '已复制官方 Function Calling 系统提示词',
+      logCopiedSysText: '已复制文本协议系统提示词（nonce={nonce}）',
+      logCopyFailed: '复制失败：{msg}',
+      logInjectedSysNative: '已注入官方 Function Calling 系统提示词',
+      logInjectedSysText: '已注入文本协议系统提示词（nonce={nonce}）',
+      logSysBoxClosed: '页面未展开 System Instructions 输入框，已复制到剪贴板（请展开后手动粘贴）',
+      logInjectFailed: '注入失败：{msg}',
+      logAborted: '已中止（取消了 {count} 个执行中的工具）',
+      logAbortLocalOnly: '已停止本地循环（网关提示：{msg}）',
+      logSwitchedMode: '已切换协议模式为 {mode}',
+      logResetLoop: '已重置循环计数、已处理缓存与本会话写入授权',
+      logNewNonce: '已生成新的会话 nonce：{nonce}',
+      logSavedSelectors: '已保存自定义 DOM 选择器覆盖',
+      logInvalidSelectors: '选择器 JSON 格式无效：{msg}',
+      logResetSelectors: '已恢复默认 DOM 选择器',
+      logCopiedDomDebug: '已复制脱敏 DOM 诊断 JSON（sendBtns={sendBtns}, nativeCards={cards}）',
+      logCopyDomDebugFailed: '复制 DOM 诊断失败：{msg}',
+      logConnectFirst: '请先点击「连接并同步」再执行卡片',
+      logBusyWait: '当前正在执行工具调用，请稍候',
+      logNoCardMatched: '当前页面未匹配到待执行的官方 Function Call 卡片。请展开底部「DOM 诊断」点「复制脱敏诊断 JSON」反馈校准。',
+      logManualTrigger: '手动触发：正在执行 {tools}...',
+      logDetectedCard: '识别到官方卡片：{tool}',
+      logFilledResponse: '已将 {tool} 结果填入 <{tag}>（{chars} 字符）',
+      logFillFailed: '向 {tool} 的响应输入框填值失败',
+      logClickedSend: '已自动点击 Send 提交 {count} 张卡片',
+      logSendStillDisabled: '已填入结果 JSON，但 Send 按钮仍为禁用态 — 已尝试发送回车键（或请手动点 Send）',
+      logDenied: '已拒绝执行 {tool}',
+      logMaxTurnsPaused: '已达到最大连续轮数（{max}），自动循环已暂停。点击「重置循环」可继续。',
+      logLangSwitched: '界面语言已切换为简体中文',
+      errConnectFirst: '请先点击「连接并同步」加载本地工具列表',
+      errSecretEmpty: '密钥为空（请粘贴本地 GemLatch 生成的 secret.key）',
+      errUnauthorized: '鉴权失败 (401)：请检查 secret.key 是否正确',
+      errForbidden: '请求被本地安全策略拦截 (403)',
+    },
+    en: {
+      langSwitchBtn: '中文',
+      langSwitchTitle: '切换为简体中文',
+      minimizeBtn: 'Minimize',
+      statusNotConnected: 'Not connected',
+      statusConnecting: 'Connecting...',
+      statusConnected: 'Connected ({count} tools)',
+      statusError: 'Error: {msg}',
+      statusAborted: 'Aborted / Idle',
+      statusAwaitingApproval: 'Awaiting approval: {tool}',
+      statusRunningTool: 'Running {tool}...',
+      statusMaxTurns: 'Max turns reached (paused)',
+      statusSubmittedNative: 'Submitted {count} native response(s) (turn {turn}/{max})',
+      statusSentText: 'Sent {count} result(s) (turn {turn}/{max})',
+      statusSendFailed: 'Failed to send tool result',
+      secConnection: 'Local Gateway Connection',
+      phSecretKey: 'Paste 43-char secret.key',
+      phWorkspace: 'Switch workspace root path...',
+      btnConnect: 'Connect & Sync',
+      btnAbort: 'Abort',
+      btnResetLoop: 'Reset Loop',
+      btnSwitch: 'Switch',
+      secProtocol: 'Official Function Calling & Protocol',
+      modeNative: 'Mode: Official Function Calling (Recommended)',
+      modeAuto: 'Mode: Auto (Official FC + Text Fallback)',
+      modeText: 'Mode: Text Protocol Only (<<<GL_CALL>>>)',
+      btnCopyDecls: 'Copy Declarations JSON',
+      btnRunCardNow: 'Run Card Now',
+      btnInjectSys: 'Inject System Prompt',
+      btnCopySys: 'Copy System Prompt',
+      btnNewNonce: 'New Nonce',
+      approvalWrites: 'Approval: Ask on writes (Recommended)',
+      approvalAll: 'Approval: Ask on every tool call',
+      approvalAuto: 'Approval: Auto-allow all tools',
+      lblAutoLoop: 'Auto-Loop',
+      lblMaxTurns: 'Max turns',
+      lblDelegate: 'Poll Delegate TaskBus (--enable-delegate)',
+      secLogs: 'Activity Log',
+      secDiagnostics: 'DOM Diagnostics & Selector Overrides',
+      btnProbeDom: 'Probe DOM',
+      btnCopyDomDebug: 'Copy DOM Debug',
+      btnSaveSelectors: 'Save Selectors',
+      btnResetDefaults: 'Reset Defaults',
+      approvalTitle: 'Approval Required ({risk}): {tool}',
+      btnAllowOnce: 'Allow Once',
+      btnAllowWritesSession: 'Allow Writes (Session)',
+      btnDeny: 'Deny',
+      riskRead: 'READ',
+      riskWrite: 'WRITE',
+      logConnected: 'Connected to GemLatch v{version} ({root})',
+      logConnectFailed: 'Connect failed: {msg}',
+      logWorkspaceEmpty: 'Workspace path cannot be empty',
+      logWorkspaceSwitched: 'Workspace switched to {root}',
+      logWorkspaceFailed: 'Switch workspace failed: {msg}',
+      logCopiedDecls: 'Copied {count} AI Studio Function Declarations JSON — paste into Tools -> Function calling -> Edit',
+      logCopyDeclsFailed: 'Copy declarations failed: {msg}',
+      logCopiedSysNative: 'Copied Native Function Calling System Instructions',
+      logCopiedSysText: 'Copied Text-Protocol System Prompt (nonce={nonce})',
+      logCopyFailed: 'Copy failed: {msg}',
+      logInjectedSysNative: 'Injected Native Function Calling System Instructions',
+      logInjectedSysText: 'Injected System Instructions (nonce={nonce})',
+      logSysBoxClosed: 'System Instructions box not open on page; copied prompt to clipboard (open System Instructions and paste)',
+      logInjectFailed: 'Inject failed: {msg}',
+      logAborted: 'Aborted (cancelled {count} in-flight call(s))',
+      logAbortLocalOnly: 'Local loop stopped (gateway abort note: {msg})',
+      logSwitchedMode: 'Switched protocol mode to {mode}',
+      logResetLoop: 'Loop counter, processed cache, and write grant reset',
+      logNewNonce: 'Generated new session nonce {nonce}',
+      logSavedSelectors: 'Saved custom DOM selector overrides',
+      logInvalidSelectors: 'Invalid selector JSON: {msg}',
+      logResetSelectors: 'Reset DOM selector overrides to defaults',
+      logCopiedDomDebug: 'Copied sanitized DOM Debug JSON (sendBtns={sendBtns}, nativeCards={cards})',
+      logCopyDomDebugFailed: 'Copy DOM Debug failed: {msg}',
+      logConnectFirst: 'Please click "Connect & Sync" first before running a card',
+      logBusyWait: 'Bridge is currently executing a tool call; please wait',
+      logNoCardMatched: 'No pending official Function Call card matched on screen. Click "Copy DOM Debug" under DOM Diagnostics and share it to calibrate selectors.',
+      logManualTrigger: 'Manual trigger: running {tools}...',
+      logDetectedCard: 'Detected official card: {tool}',
+      logFilledResponse: 'Filled {tool} response into <{tag}> ({chars} chars)',
+      logFillFailed: 'Failed to fill native response box for {tool}',
+      logClickedSend: 'Clicked Send for {count} official card(s)',
+      logSendStillDisabled: 'Filled response JSON, but Send button remained disabled — sent Enter key (or click Send manually)',
+      logDenied: 'Denied {tool}',
+      logMaxTurnsPaused: 'Paused auto-loop: reached max consecutive turns ({max}). Click "Reset Loop" to continue.',
+      logLangSwitched: 'Switched UI language to English',
+      errConnectFirst: 'Connect to GemLatch first to load tools',
+      errSecretEmpty: 'Secret key is empty (paste secret.key from GemLatch)',
+      errUnauthorized: 'Unauthorized (401): check secret.key',
+      errForbidden: 'Forbidden (403): local bridge policy rejected the request',
+    },
+  };
+
+  function detectDefaultLang(configured) {
+    if (configured === 'zh' || configured === 'en') {
+      return configured;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.language === 'string') {
+      if (navigator.language.toLowerCase().startsWith('zh')) {
+        return 'zh';
+      }
+    }
+    return 'en';
+  }
+
+  function translate(lang, key, params) {
+    const dict = I18N[lang === 'zh' ? 'zh' : 'en'] || I18N.en;
+    let template = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : (I18N.en[key] || key);
+    if (params && typeof params === 'object') {
+      for (const [k, v] of Object.entries(params)) {
+        template = template.replace(new RegExp(`\\{${escapeRegex(k)}\\}`, 'g'), String(v));
+      }
+    }
+    return template;
+  }
 
   function generateNonce(randomBytesFn) {
     let bytes;
@@ -1347,6 +1554,9 @@
     SCRIPT_VERSION,
     DEFAULT_SELECTORS,
     DEFAULT_CONFIG,
+    I18N,
+    detectDefaultLang,
+    translate,
     generateNonce,
     normalizeBaseUrl,
     sanitizeSchemaNode,
@@ -1675,6 +1885,8 @@
         cursor: pointer;
         font-size: 11px;
         font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       .gl-btn:hover { background: #334155; }
       .gl-btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
@@ -1748,13 +1960,18 @@
 
   function createController() {
     const config = loadConfig();
+    const initialLang = detectDefaultLang(config.lang);
+    config.lang = initialLang;
     const state = {
+      lang: initialLang,
       connected: false,
       health: null,
       toolsPayload: null,
       declarations: null,
       nonce: generateNonce(),
-      statusText: 'Not connected',
+      statusKey: 'statusNotConnected',
+      statusParams: null,
+      statusText: translate(initialLang, 'statusNotConnected'),
       statusKind: 'idle',
       busy: false,
       aborted: false,
@@ -1774,6 +1991,10 @@
 
     const ui = {};
 
+    function t(key, params) {
+      return translate(state.lang, key, params);
+    }
+
     function addLog(message, kind) {
       const now = new Date();
       const ts = now.toTimeString().slice(0, 8);
@@ -1782,6 +2003,12 @@
         state.logs.length = 40;
       }
       renderLogs();
+    }
+
+    function setStatusKey(key, kind, params) {
+      state.statusKey = key;
+      state.statusParams = params || null;
+      setStatus(t(key, params), kind);
     }
 
     function setStatus(text, kind) {
@@ -1822,11 +2049,12 @@
       if (!pending) {
         return;
       }
+      const riskLabel = pending.risk === 'read' ? t('riskRead') : t('riskWrite');
       const box = el('div', { className: 'gl-approval' }, [
         el('div', {
           className: 'gl-label',
           style: { color: '#fbbf24' },
-          text: `Approval Required (${pending.risk.toUpperCase()}): ${pending.call.tool}`,
+          text: t('approvalTitle', { risk: riskLabel, tool: pending.call.tool }),
         }),
         el('pre', {
           className: 'gl-pre',
@@ -1835,7 +2063,7 @@
         el('div', { className: 'gl-row-wrap' }, [
           el('button', {
             className: 'gl-btn success',
-            text: 'Allow Once',
+            text: t('btnAllowOnce'),
             onClick: () => {
               const resolver = pending.resolve;
               state.pendingApproval = null;
@@ -1845,7 +2073,7 @@
           }),
           el('button', {
             className: 'gl-btn primary',
-            text: 'Allow Writes (Session)',
+            text: t('btnAllowWritesSession'),
             onClick: () => {
               state.sessionAllowWrites = true;
               const resolver = pending.resolve;
@@ -1856,7 +2084,7 @@
           }),
           el('button', {
             className: 'gl-btn danger',
-            text: 'Deny',
+            text: t('btnDeny'),
             onClick: () => {
               const resolver = pending.resolve;
               state.pendingApproval = null;
@@ -1872,7 +2100,7 @@
     function requestApproval(call, risk) {
       return new Promise((resolve) => {
         state.pendingApproval = { call, risk, resolve };
-        setStatus(`Awaiting approval: ${call.tool}`, 'warn');
+        setStatusKey('statusAwaitingApproval', 'warn', { tool: call.tool });
         renderApproval();
       });
     }
@@ -1881,7 +2109,7 @@
       const base = normalizeBaseUrl(config.baseUrl);
       const key = String(config.secretKey || '').trim();
       if (!key) {
-        throw new Error('Secret key is empty (paste secret.key from GemLatch)');
+        throw new Error(t('errSecretEmpty'));
       }
       const method = (options && options.method) || 'GET';
       const headers = {
@@ -1899,10 +2127,10 @@
         body,
       });
       if (resp.status === 401) {
-        throw new Error('Unauthorized (401): check secret.key');
+        throw new Error(t('errUnauthorized'));
       }
       if (resp.status === 403) {
-        throw new Error('Forbidden (403): local bridge policy rejected the request');
+        throw new Error(t('errForbidden'));
       }
       if (resp.status >= 400) {
         const msg =
@@ -1916,7 +2144,7 @@
 
     async function connectAndSync() {
       try {
-        setStatus('Connecting...', 'warn');
+        setStatusKey('statusConnecting', 'warn');
         const health = await apiFetch('/bridge/health');
         const toolsPayload = await apiFetch('/bridge/tools');
         let declarations = null;
@@ -1938,20 +2166,20 @@
         if (ui.workspaceInput) {
           ui.workspaceInput.value = health.root || '';
         }
-        setStatus(`Connected (${health.tools} tools)`, 'ok');
-        addLog(`Connected to GemLatch v${health.version} (${health.root})`, 'ok');
+        setStatusKey('statusConnected', 'ok', { count: health.tools });
+        addLog(t('logConnected', { version: health.version, root: health.root }), 'ok');
       } catch (err) {
         state.connected = false;
         const msg = err && err.message ? err.message : String(err);
-        setStatus(`Error: ${msg}`, 'err');
-        addLog(`Connect failed: ${msg}`, 'err');
+        setStatusKey('statusError', 'err', { msg });
+        addLog(t('logConnectFailed', { msg }), 'err');
       }
     }
 
     async function switchWorkspace() {
       const nextRoot = ui.workspaceInput ? ui.workspaceInput.value.trim() : '';
       if (!nextRoot) {
-        addLog('Workspace path cannot be empty', 'warn');
+        addLog(t('logWorkspaceEmpty'), 'warn');
         return;
       }
       try {
@@ -1959,34 +2187,31 @@
           method: 'POST',
           body: { root: nextRoot },
         });
-        addLog(`Workspace switched to ${res.root}`, 'ok');
+        addLog(t('logWorkspaceSwitched', { root: res.root }), 'ok');
         await connectAndSync();
       } catch (err) {
-        addLog(`Switch workspace failed: ${err.message || err}`, 'err');
+        addLog(t('logWorkspaceFailed', { msg: err.message || err }), 'err');
       }
     }
 
     async function copyFunctionDeclarations() {
       try {
         if (!state.toolsPayload) {
-          throw new Error('Connect to GemLatch first to load tools');
+          throw new Error(t('errConnectFirst'));
         }
         const decls =
           state.declarations || convertToolsToAiStudioDeclarations(state.toolsPayload.tools);
         const text = JSON.stringify(decls, null, 2);
         await navigator.clipboard.writeText(text);
-        addLog(
-          `Copied ${decls.length} AI Studio Function Declarations JSON — paste into Tools -> Function calling -> Edit`,
-          'ok'
-        );
+        addLog(t('logCopiedDecls', { count: decls.length }), 'ok');
       } catch (err) {
-        addLog(`Copy declarations failed: ${err.message || err}`, 'err');
+        addLog(t('logCopyDeclsFailed', { msg: err.message || err }), 'err');
       }
     }
 
     function getPromptText() {
       if (!state.toolsPayload) {
-        throw new Error('Connect to GemLatch first to load available tools');
+        throw new Error(t('errConnectFirst'));
       }
       const opts = { workspaceRoot: state.health && state.health.root };
       if (config.protocolMode === 'native') {
@@ -2001,12 +2226,12 @@
         await navigator.clipboard.writeText(prompt);
         addLog(
           config.protocolMode === 'native'
-            ? 'Copied Native Function Calling System Instructions'
-            : `Copied Text-Protocol System Prompt (nonce=${state.nonce})`,
+            ? t('logCopiedSysNative')
+            : t('logCopiedSysText', { nonce: state.nonce }),
           'ok'
         );
       } catch (err) {
-        addLog(`Copy failed: ${err.message || err}`, 'err');
+        addLog(t('logCopyFailed', { msg: err.message || err }), 'err');
       }
     }
 
@@ -2018,19 +2243,16 @@
         if (sysInput && setNativeInputValue(sysInput, prompt)) {
           addLog(
             config.protocolMode === 'native'
-              ? 'Injected Native Function Calling System Instructions'
-              : `Injected System Instructions (nonce=${state.nonce})`,
+              ? t('logInjectedSysNative')
+              : t('logInjectedSysText', { nonce: state.nonce }),
             'ok'
           );
           return;
         }
         await navigator.clipboard.writeText(prompt);
-        addLog(
-          'System Instructions box not open on page; copied prompt to clipboard (open System Instructions and paste)',
-          'warn'
-        );
+        addLog(t('logSysBoxClosed'), 'warn');
       } catch (err) {
-        addLog(`Inject failed: ${err.message || err}`, 'err');
+        addLog(t('logInjectFailed', { msg: err.message || err }), 'err');
       }
     }
 
@@ -2045,11 +2267,11 @@
       }
       try {
         const res = await apiFetch('/bridge/abort', { method: 'POST', body: {} });
-        addLog(`Aborted (cancelled ${res.cancelled || 0} in-flight call(s))`, 'warn');
+        addLog(t('logAborted', { count: res.cancelled || 0 }), 'warn');
       } catch (err) {
-        addLog(`Local loop stopped (gateway abort note: ${err.message || err})`, 'warn');
+        addLog(t('logAbortLocalOnly', { msg: err.message || err }), 'warn');
       }
-      setStatus('Aborted / Idle', 'warn');
+      setStatusKey('statusAborted', 'warn');
     }
 
     function knownToolNames() {
@@ -2191,21 +2413,24 @@
         const snapshot = buildDomDebugSnapshot();
         await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
         addLog(
-          `Copied sanitized DOM Debug JSON (sendBtns=${snapshot.sendButtonsCount}, nativeCards=${snapshot.nativeCardsCount})`,
+          t('logCopiedDomDebug', {
+            sendBtns: snapshot.sendButtonsCount,
+            cards: snapshot.nativeCardsCount,
+          }),
           'ok'
         );
       } catch (err) {
-        addLog(`Copy DOM Debug failed: ${err.message || err}`, 'err');
+        addLog(t('logCopyDomDebugFailed', { msg: err.message || err }), 'err');
       }
     }
 
     async function runPendingCardNow() {
       if (!state.connected || !state.toolsPayload) {
-        addLog('Please click "Connect & Sync" first before running a card', 'warn');
+        addLog(t('logConnectFirst'), 'warn');
         return;
       }
       if (state.busy) {
-        addLog('Bridge is currently executing a tool call; please wait', 'warn');
+        addLog(t('logBusyWait'), 'warn');
         return;
       }
       const pending = extractPendingNativeFunctionCalls(
@@ -2215,14 +2440,11 @@
       );
       if (pending.length === 0) {
         probeDom();
-        addLog(
-          'No pending official Function Call card matched on screen. Click "Copy DOM Debug" under DOM Diagnostics and share it to calibrate selectors.',
-          'warn'
-        );
+        addLog(t('logNoCardMatched'), 'warn');
         return;
       }
       addLog(
-        `Manual trigger: running ${pending.map((p) => p.tool).join(', ')}...`,
+        t('logManualTrigger', { tools: pending.map((p) => p.tool).join(', ') }),
         'ok'
       );
       await executeNativePendingCalls(pending);
@@ -2247,7 +2469,7 @@
       if (needsApproval) {
         const decision = await requestApproval(call, risk);
         if (decision !== 'allow') {
-          addLog(`Denied ${call.tool}`, 'warn');
+          addLog(t('logDenied', { tool: call.tool }), 'warn');
           return {
             tool: call.tool,
             ok: false,
@@ -2259,7 +2481,7 @@
       }
 
       const started = Date.now();
-      setStatus(`Running ${call.tool}...`, 'warn');
+      setStatusKey('statusRunningTool', 'warn', { tool: call.tool });
       try {
         const res = await apiFetch('/bridge/tools/call', {
           method: 'POST',
@@ -2292,11 +2514,8 @@
         return;
       }
       if (state.consecutiveTurns >= config.maxTurns) {
-        addLog(
-          `Paused auto-loop: reached max consecutive turns (${config.maxTurns}). Click "Reset Loop" to continue.`,
-          'warn'
-        );
-        setStatus('Max turns reached (paused)', 'warn');
+        addLog(t('logMaxTurnsPaused', { max: config.maxTurns }), 'warn');
+        setStatusKey('statusMaxTurns', 'warn');
         return;
       }
 
@@ -2309,7 +2528,7 @@
 
       for (const item of pendingCalls) {
         state.processedFingerprints.add(item.fingerprint);
-        addLog(`Detected official card: ${item.tool}`, 'ok');
+        addLog(t('logDetectedCard', { tool: item.tool }), 'ok');
         const result = await runSingleToolCall({
           tool: item.tool,
           arguments: item.arguments,
@@ -2321,14 +2540,18 @@
         if (setNativeInputValue(item.responseInputEl, jsonResponse)) {
           filledCount += 1;
           addLog(
-            `Filled ${item.tool} response into <${(item.responseInputEl.tagName || 'field').toLowerCase()}> (${jsonResponse.length} chars)`,
+            t('logFilledResponse', {
+              tool: item.tool,
+              tag: (item.responseInputEl.tagName || 'field').toLowerCase(),
+              chars: jsonResponse.length,
+            }),
             'ok'
           );
           if (item.submitButtonEl) {
             submitTargets.push({ btn: item.submitButtonEl, input: item.responseInputEl });
           }
         } else {
-          addLog(`Failed to fill native response box for ${item.tool}`, 'err');
+          addLog(t('logFillFailed', { tool: item.tool }), 'err');
         }
       }
 
@@ -2367,7 +2590,7 @@
           return;
         }
         if (clicked > 0) {
-          addLog(`Clicked Send for ${clicked} official card(s)`, 'ok');
+          addLog(t('logClickedSend', { count: clicked }), 'ok');
         } else {
           for (const [, inputEl] of uniqueBtns.entries()) {
             if (inputEl) {
@@ -2381,16 +2604,14 @@
               );
             }
           }
-          addLog(
-            'Filled response JSON, but Send button remained disabled — sent Enter key (or click Send manually)',
-            'warn'
-          );
+          addLog(t('logSendStillDisabled'), 'warn');
         }
         state.lastNativeSubmittedAt = Date.now();
-        setStatus(
-          `Submitted ${filledCount} native response(s) (turn ${state.consecutiveTurns}/${config.maxTurns})`,
-          'ok'
-        );
+        setStatusKey('statusSubmittedNative', 'ok', {
+          count: filledCount,
+          turn: state.consecutiveTurns,
+          max: config.maxTurns,
+        });
       };
       setTimeout(trySubmit, 160);
     }
@@ -2401,15 +2622,12 @@
         return;
       }
       if (!state.connected || !state.toolsPayload) {
-        addLog('Detected tool call block, but gateway is not connected', 'warn');
+        addLog(t('logConnectFirst'), 'warn');
         return;
       }
       if (state.consecutiveTurns >= config.maxTurns) {
-        addLog(
-          `Paused auto-loop: reached max consecutive turns (${config.maxTurns}). Click "Reset Loop" to continue.`,
-          'warn'
-        );
-        setStatus('Max turns reached (paused)', 'warn');
+        addLog(t('logMaxTurnsPaused', { max: config.maxTurns }), 'warn');
+        setStatusKey('statusMaxTurns', 'warn');
         return;
       }
 
@@ -2440,9 +2658,13 @@
       const formatted = formatToolResults(results, state.nonce, config.maxResultChars);
       const sent = triggerSendMessage(formatted, config.selectorOverrides);
       if (sent.ok) {
-        setStatus(`Sent ${results.length} result(s) (turn ${state.consecutiveTurns}/${config.maxTurns})`, 'ok');
+        setStatusKey('statusSentText', 'ok', {
+          count: results.length,
+          turn: state.consecutiveTurns,
+          max: config.maxTurns,
+        });
       } else {
-        setStatus('Failed to send tool result', 'err');
+        setStatusKey('statusSendFailed', 'err');
         addLog(sent.error, 'err');
       }
     }
@@ -2494,7 +2716,7 @@
         ) {
           state.consecutiveTurns = 0;
           state.lastNativeSubmittedAt = 0;
-          setStatus(`Connected (${(state.health && state.health.tools) || 0} tools)`, 'ok');
+          setStatusKey('statusConnected', 'ok', { count: (state.health && state.health.tools) || 0 });
         }
       }
 
@@ -2522,7 +2744,7 @@
           state.processedFingerprints.add(latest.fingerprint);
           if (state.consecutiveTurns > 0) {
             state.consecutiveTurns = 0;
-            setStatus(`Connected (${(state.health && state.health.tools) || 0} tools)`, 'ok');
+            setStatusKey('statusConnected', 'ok', { count: (state.health && state.health.tools) || 0 });
           }
           return;
         }
@@ -2590,9 +2812,22 @@
       ui.dot = el('span', { className: 'gl-dot' });
       ui.statusText = el('span', { className: 'gl-mono', text: state.statusText });
 
+      const langBtn = el('button', {
+        className: 'gl-btn',
+        text: t('langSwitchBtn'),
+        title: t('langSwitchTitle'),
+        onClick: () => {
+          state.lang = state.lang === 'zh' ? 'en' : 'zh';
+          config.lang = state.lang;
+          saveConfig(config);
+          applyLanguage();
+          addLog(t('logLangSwitched'), 'ok');
+        },
+      });
+
       const collapseBtn = el('button', {
         className: 'gl-btn',
-        text: 'Minimize',
+        text: t('minimizeBtn'),
         onClick: () => {
           config.collapsed = true;
           saveConfig(config);
@@ -2615,32 +2850,35 @@
         className: 'gl-input',
         type: 'password',
         value: config.secretKey,
-        placeholder: 'Paste 43-char secret.key',
+        placeholder: t('phSecretKey'),
         onChange: (e) => {
           config.secretKey = e.target.value.trim();
           saveConfig(config);
         },
       });
 
-      ui.workspaceInfo = el('div', { className: 'gl-mono', text: 'Not connected' });
+      ui.workspaceInfo = el('div', { className: 'gl-mono', text: t('statusNotConnected') });
       ui.workspaceInput = el('input', {
         className: 'gl-input',
         type: 'text',
-        placeholder: 'Switch workspace root path...',
+        placeholder: t('phWorkspace'),
       });
 
       ui.nonceLabel = el('span', { className: 'gl-mono', text: `nonce: ${state.nonce}` });
 
+      const modeOptNative = el('option', { value: 'native', text: t('modeNative') });
+      const modeOptAuto = el('option', { value: 'auto', text: t('modeAuto') });
+      const modeOptText = el('option', { value: 'text', text: t('modeText') });
       const modeSelect = el('select', { className: 'gl-select' }, [
-        el('option', { value: 'native', text: 'Mode: Official Function Calling (Recommended)' }),
-        el('option', { value: 'auto', text: 'Mode: Auto (Official FC + Text Fallback)' }),
-        el('option', { value: 'text', text: 'Mode: Text Protocol Only (<<<GL_CALL>>>)' }),
+        modeOptNative,
+        modeOptAuto,
+        modeOptText,
       ]);
       modeSelect.value = config.protocolMode;
       modeSelect.addEventListener('change', () => {
         config.protocolMode = modeSelect.value;
         saveConfig(config);
-        addLog(`Switched protocol mode to ${config.protocolMode}`, 'ok');
+        addLog(t('logSwitchedMode', { mode: config.protocolMode }), 'ok');
       });
 
       const autoLoopToggle = el('input', { type: 'checkbox' });
@@ -2657,10 +2895,13 @@
         saveConfig(config);
       });
 
+      const appOptWrites = el('option', { value: 'writes', text: t('approvalWrites') });
+      const appOptAll = el('option', { value: 'all', text: t('approvalAll') });
+      const appOptAuto = el('option', { value: 'auto', text: t('approvalAuto') });
       const approvalSelect = el('select', { className: 'gl-select' }, [
-        el('option', { value: 'writes', text: 'Approval: Ask on writes (Recommended)' }),
-        el('option', { value: 'all', text: 'Approval: Ask on every tool call' }),
-        el('option', { value: 'auto', text: 'Approval: Auto-allow all tools' }),
+        appOptWrites,
+        appOptAll,
+        appOptAuto,
       ]);
       approvalSelect.value = config.approvalMode;
       approvalSelect.addEventListener('change', () => {
@@ -2692,135 +2933,190 @@
       ui.approvalSlot = el('div');
       ui.logBox = el('div', { className: 'gl-log' });
 
+      const secConnLabel = el('div', { className: 'gl-label', text: t('secConnection') });
+      const btnConnect = el('button', {
+        className: 'gl-btn primary',
+        text: t('btnConnect'),
+        onClick: connectAndSync,
+      });
+      const btnAbort = el('button', {
+        className: 'gl-btn danger',
+        text: t('btnAbort'),
+        onClick: abortAll,
+      });
+      const btnResetLoop = el('button', {
+        className: 'gl-btn',
+        text: t('btnResetLoop'),
+        onClick: () => {
+          state.consecutiveTurns = 0;
+          state.aborted = false;
+          state.sessionAllowWrites = false;
+          state.processedFingerprints.clear();
+          addLog(t('logResetLoop'), 'ok');
+        },
+      });
+      const btnSwitch = el('button', {
+        className: 'gl-btn',
+        text: t('btnSwitch'),
+        onClick: switchWorkspace,
+      });
+
+      const secProtoLabel = el('div', { className: 'gl-label', text: t('secProtocol') });
+      const btnCopyDecls = el('button', {
+        className: 'gl-btn primary',
+        text: t('btnCopyDecls'),
+        onClick: copyFunctionDeclarations,
+      });
+      const btnRunCardNow = el('button', {
+        className: 'gl-btn success',
+        text: t('btnRunCardNow'),
+        onClick: runPendingCardNow,
+      });
+      const btnInjectSys = el('button', {
+        className: 'gl-btn',
+        text: t('btnInjectSys'),
+        onClick: injectSystemPrompt,
+      });
+      const btnCopySys = el('button', {
+        className: 'gl-btn',
+        text: t('btnCopySys'),
+        onClick: copySystemPrompt,
+      });
+      const btnNewNonce = el('button', {
+        className: 'gl-btn',
+        text: t('btnNewNonce'),
+        onClick: () => {
+          state.nonce = generateNonce();
+          state.processedFingerprints.clear();
+          state.consecutiveTurns = 0;
+          ui.nonceLabel.textContent = `nonce: ${state.nonce}`;
+          addLog(t('logNewNonce', { nonce: state.nonce }), 'ok');
+        },
+      });
+
+      const autoLoopSpan = el('span', { text: t('lblAutoLoop') });
+      const maxTurnsSpan = el('span', { text: t('lblMaxTurns') });
+      const delegateSpan = el('span', { text: t('lblDelegate') });
+      const secLogsLabel = el('div', { className: 'gl-label', text: t('secLogs') });
+      const diagSummary = el('summary', { text: t('secDiagnostics') });
+      const btnProbeDom = el('button', { className: 'gl-btn', text: t('btnProbeDom'), onClick: probeDom });
+      const btnCopyDomDebug = el('button', {
+        className: 'gl-btn primary',
+        text: t('btnCopyDomDebug'),
+        onClick: copyDomDebug,
+      });
+      const btnSaveSelectors = el('button', {
+        className: 'gl-btn',
+        text: t('btnSaveSelectors'),
+        onClick: () => {
+          try {
+            const parsed = JSON.parse(selectorsArea.value || '{}');
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              throw new Error('Overrides must be a JSON object');
+            }
+            config.selectorOverrides = parsed;
+            saveConfig(config);
+            addLog(t('logSavedSelectors'), 'ok');
+          } catch (err) {
+            addLog(t('logInvalidSelectors', { msg: err.message || err }), 'err');
+          }
+        },
+      });
+      const btnResetDefaults = el('button', {
+        className: 'gl-btn',
+        text: t('btnResetDefaults'),
+        onClick: () => {
+          config.selectorOverrides = {};
+          saveConfig(config);
+          selectorsArea.value = '{}';
+          addLog(t('logResetSelectors'), 'ok');
+        },
+      });
+
+      function applyLanguage() {
+        langBtn.textContent = t('langSwitchBtn');
+        langBtn.setAttribute('title', t('langSwitchTitle'));
+        collapseBtn.textContent = t('minimizeBtn');
+        secConnLabel.textContent = t('secConnection');
+        keyInput.setAttribute('placeholder', t('phSecretKey'));
+        ui.workspaceInput.setAttribute('placeholder', t('phWorkspace'));
+        btnConnect.textContent = t('btnConnect');
+        btnAbort.textContent = t('btnAbort');
+        btnResetLoop.textContent = t('btnResetLoop');
+        btnSwitch.textContent = t('btnSwitch');
+        secProtoLabel.textContent = t('secProtocol');
+        modeOptNative.textContent = t('modeNative');
+        modeOptAuto.textContent = t('modeAuto');
+        modeOptText.textContent = t('modeText');
+        btnCopyDecls.textContent = t('btnCopyDecls');
+        btnRunCardNow.textContent = t('btnRunCardNow');
+        btnInjectSys.textContent = t('btnInjectSys');
+        btnCopySys.textContent = t('btnCopySys');
+        btnNewNonce.textContent = t('btnNewNonce');
+        appOptWrites.textContent = t('approvalWrites');
+        appOptAll.textContent = t('approvalAll');
+        appOptAuto.textContent = t('approvalAuto');
+        autoLoopSpan.textContent = t('lblAutoLoop');
+        maxTurnsSpan.textContent = t('lblMaxTurns');
+        delegateSpan.textContent = t('lblDelegate');
+        secLogsLabel.textContent = t('secLogs');
+        diagSummary.textContent = t('secDiagnostics');
+        btnProbeDom.textContent = t('btnProbeDom');
+        btnCopyDomDebug.textContent = t('btnCopyDomDebug');
+        btnSaveSelectors.textContent = t('btnSaveSelectors');
+        btnResetDefaults.textContent = t('btnResetDefaults');
+        if (!state.connected && ui.workspaceInfo) {
+          ui.workspaceInfo.textContent = t('statusNotConnected');
+        }
+        if (state.statusKey) {
+          setStatus(t(state.statusKey, state.statusParams), state.statusKind);
+        }
+        renderApproval();
+      }
+
       const panel = el('div', { id: 'gl-panel' }, [
         el('div', { className: 'gl-header' }, [
           el('div', { className: 'gl-title' }, [ui.dot, `GemLatch AI Studio v${SCRIPT_VERSION}`]),
-          collapseBtn,
+          el('div', { className: 'gl-row' }, [langBtn, collapseBtn]),
         ]),
         ui.statusText,
         ui.approvalSlot,
         el('div', { className: 'gl-section' }, [
-          el('div', { className: 'gl-label', text: 'Local Gateway Connection' }),
+          secConnLabel,
           urlInput,
           keyInput,
-          el('div', { className: 'gl-row-wrap' }, [
-            el('button', {
-              className: 'gl-btn primary',
-              text: 'Connect & Sync',
-              onClick: connectAndSync,
-            }),
-            el('button', {
-              className: 'gl-btn danger',
-              text: 'Abort',
-              onClick: abortAll,
-            }),
-            el('button', {
-              className: 'gl-btn',
-              text: 'Reset Loop',
-              onClick: () => {
-                state.consecutiveTurns = 0;
-                state.aborted = false;
-                state.sessionAllowWrites = false;
-                state.processedFingerprints.clear();
-                addLog('Loop counter, processed cache, and write grant reset', 'ok');
-              },
-            }),
-          ]),
+          el('div', { className: 'gl-row-wrap' }, [btnConnect, btnAbort, btnResetLoop]),
           ui.workspaceInfo,
-          el('div', { className: 'gl-row' }, [
-            ui.workspaceInput,
-            el('button', {
-              className: 'gl-btn',
-              text: 'Switch',
-              onClick: switchWorkspace,
-            }),
-          ]),
+          el('div', { className: 'gl-row' }, [ui.workspaceInput, btnSwitch]),
         ]),
         el('div', { className: 'gl-section' }, [
-          el('div', { className: 'gl-label', text: 'Official Function Calling & Protocol' }),
+          secProtoLabel,
           modeSelect,
           el('div', { className: 'gl-row-wrap' }, [
-            el('button', {
-              className: 'gl-btn primary',
-              text: 'Copy Declarations JSON',
-              onClick: copyFunctionDeclarations,
-            }),
-            el('button', {
-              className: 'gl-btn success',
-              text: 'Run Card Now',
-              onClick: runPendingCardNow,
-            }),
-            el('button', {
-              className: 'gl-btn',
-              text: 'Inject System Prompt',
-              onClick: injectSystemPrompt,
-            }),
-            el('button', {
-              className: 'gl-btn',
-              text: 'Copy System Prompt',
-              onClick: copySystemPrompt,
-            }),
+            btnCopyDecls,
+            btnRunCardNow,
+            btnInjectSys,
+            btnCopySys,
           ]),
           el('div', { className: 'gl-row', style: { justifyContent: 'space-between' } }, [
             ui.nonceLabel,
-            el('button', {
-              className: 'gl-btn',
-              text: 'New Nonce',
-              onClick: () => {
-                state.nonce = generateNonce();
-                state.processedFingerprints.clear();
-                state.consecutiveTurns = 0;
-                ui.nonceLabel.textContent = `nonce: ${state.nonce}`;
-                addLog(`Generated new session nonce ${state.nonce}`, 'ok');
-              },
-            }),
+            btnNewNonce,
           ]),
           approvalSelect,
           el('div', { className: 'gl-row', style: { justifyContent: 'space-between' } }, [
-            el('label', { className: 'gl-row' }, [autoLoopToggle, 'Auto-Loop']),
-            el('label', { className: 'gl-row' }, ['Max turns', maxTurnsInput]),
+            el('label', { className: 'gl-row' }, [autoLoopToggle, autoLoopSpan]),
+            el('label', { className: 'gl-row' }, [maxTurnsSpan, maxTurnsInput]),
           ]),
-          el('label', { className: 'gl-row' }, [
-            delegateToggle,
-            'Poll Delegate TaskBus (--enable-delegate)',
-          ]),
+          el('label', { className: 'gl-row' }, [delegateToggle, delegateSpan]),
         ]),
-        el('div', { className: 'gl-section' }, [
-          el('div', { className: 'gl-label', text: 'Activity Log' }),
-          ui.logBox,
-        ]),
+        el('div', { className: 'gl-section' }, [secLogsLabel, ui.logBox]),
         el('details', { className: 'gl-section gl-details' }, [
-          el('summary', { text: 'DOM Diagnostics & Selector Overrides' }),
+          diagSummary,
           el('div', { className: 'gl-row-wrap', style: { marginTop: '6px' } }, [
-            el('button', { className: 'gl-btn', text: 'Probe DOM', onClick: probeDom }),
-            el('button', { className: 'gl-btn primary', text: 'Copy DOM Debug', onClick: copyDomDebug }),
-            el('button', {
-              className: 'gl-btn',
-              text: 'Save Selectors',
-              onClick: () => {
-                try {
-                  const parsed = JSON.parse(selectorsArea.value || '{}');
-                  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                    throw new Error('Overrides must be a JSON object');
-                  }
-                  config.selectorOverrides = parsed;
-                  saveConfig(config);
-                  addLog('Saved custom DOM selector overrides', 'ok');
-                } catch (err) {
-                  addLog(`Invalid selector JSON: ${err.message || err}`, 'err');
-                }
-              },
-            }),
-            el('button', {
-              className: 'gl-btn',
-              text: 'Reset Defaults',
-              onClick: () => {
-                config.selectorOverrides = {};
-                saveConfig(config);
-                selectorsArea.value = '{}';
-                addLog('Reset DOM selector overrides to defaults', 'ok');
-              },
-            }),
+            btnProbeDom,
+            btnCopyDomDebug,
+            btnSaveSelectors,
+            btnResetDefaults,
           ]),
           selectorsArea,
         ]),
