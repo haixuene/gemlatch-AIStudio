@@ -13,13 +13,19 @@
 1. 打开本仓库顶部的 **Actions** → 左侧点 **Build Windows Bundle (AI Studio)** → 点最新一条绿勾记录。
 2. 滑到页面最底部的 **Artifacts**，下载 **`gemlatch-aistudio-windows-x64`** 并解压到一个文件夹（里面已经有编译好的 `gemlatch.exe` 和油猴脚本 `gemlatch-aistudio.user.js`）。
 
-### 第 2 步：在浏览器装油猴脚本
+### 第 2 步：在浏览器装油猴脚本（⚠️ 直接复制粘贴，别点「导入」）
+
+> ⚠️ **避坑提醒**：很多新版 Tampermonkey 的「实用工具 → 导入」**不识别**单个 `.user.js` 文件，直接复制源码粘贴到「添加新脚本」最省事、100% 成功！
 
 1. 在 Chrome / Edge 扩展商店安装 **Tampermonkey（篡改猴）**。
 2. 打开浏览器扩展管理页（`chrome://extensions/` 或 `edge://extensions/`）→ 点 Tampermonkey 的 **详情**：
    - 把 **网站访问权限** 改成「在所有网站上」或允许 `https://aistudio.google.com/*`；
    - 打开 **允许运行用户脚本**（老版本浏览器是打开右上角「开发者模式」）。
-3. 点开油猴图标 → **添加新脚本** → 用记事本打开解压包里的 `gemlatch-aistudio.user.js`，**全选复制粘贴**进去 → 按 `Ctrl + S` 保存。
+3. **复制油猴脚本源码**（下面三种方式任选其一，推荐方式 1）：
+   - **方式 1（最省事，网页一键复制）**：直接在 GitHub 点开仓库里的 [`gemlatch-aistudio.user.js`](gemlatch-aistudio.user.js)，点代码框右上角的 **复制图标（Copy raw file）**；
+   - **方式 2（成品包本地复制）**：用记事本打开解压包里的 `gemlatch-aistudio.user.js`，按 `Ctrl + A` 全选 → `Ctrl + C` 复制；
+   - **方式 3（仓库内置的本地复制网页）**：如果电脑装了 Node.js，可在仓库目录运行 `npm run dev`，打开 `http://127.0.0.1:3000` 点 **「复制脚本源码（推荐）」**。
+4. 点浏览器右上角油猴图标 → **添加新脚本** → 把编辑器里自带的那几行模板**全选删掉** → `Ctrl + V` 粘贴刚刚复制的源码 → 按 `Ctrl + S` 保存。
 
 ### 第 3 步：在电脑上启动本地网关
 
@@ -43,6 +49,7 @@
 
 ### 🚑 新手常见问题一句话排雷
 
+- **油猴点「导入」不识别 `.user.js`？** → 不要用「导入」，按第 2 步直接复制源码，在油猴里点 **「添加新脚本」→ 全选覆盖粘贴 → `Ctrl + S` 保存**。
 - **右下角没出现黑色面板？** → 回去检查第 2 步的「允许运行用户脚本」和「网站访问权限」，改完刷新 AI Studio 页面。
 - **报 `os error 10048`？** → 端口被别的软件占用了，启动命令换 `--port 3008`，面板地址也改成 `http://127.0.0.1:3008`。
 - **模型弹出了 `fx ...` 卡片但没自动填？** → 先确认面板顶部显示 `Connected`，然后点面板里绿色的 **`Run Card Now`** 手动触发；如果还是没反应，展开面板底部的 **DOM Diagnostics** 点 **`Copy DOM Debug`** 提 Issue 即可。
@@ -119,9 +126,10 @@ cargo build --release
 #   --enable-shell-exec  启用非沙箱 OS Shell 工具（强烈建议配合面板 Write 审批）
 #   --enable-delegate    启用 TaskBus 委派轮询（/bridge/tasks）
 
-# 3. 运行测试
+# 3. 运行测试与本地油猴复制/调试网页
 cargo test --locked
 npm run build   # 等价于 node --check + node tests/aistudio_bridge_test.js
+npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制脚本源码与协议自测）
 ```
 
 ### `/bridge/*` 本地 HTTP 接口与安全模型

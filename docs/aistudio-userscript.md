@@ -36,7 +36,9 @@ Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
    - **网站访问权限**：设为「在所有网站上」或手动添加 `https://aistudio.google.com/*`；
    - 开启 **允许运行用户脚本**（旧版 Chrome 为右上角「开发者模式」）；
    - 如用无痕窗口测小号，同时开启「在无痕模式下启用」。
-2. 新建脚本并粘贴仓库根目录的 `gemlatch-aistudio.user.js` 保存，打开 `https://aistudio.google.com/prompts/new_chat`。
+2. **安装脚本（推荐直接复制源码，避免油猴「导入」不识别单文件）**：
+   - 直接打开仓库根目录的 `gemlatch-aistudio.user.js` 全选复制（或运行 `npm run dev` 在 `http://127.0.0.1:3000` 点「复制脚本源码」）；
+   - 在 Tampermonkey 点 **添加新脚本** → 全选覆盖粘贴 → `Ctrl + S` 保存，然后打开 `https://aistudio.google.com/prompts/new_chat`。
 
 ### 3. 导入官方 Function Declarations（3 秒完成）
 

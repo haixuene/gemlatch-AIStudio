@@ -149,11 +149,11 @@ function renderIndexHtml() {
 
     <div class="grid">
       <div class="card">
-        <h2>1. 获取油猴脚本</h2>
-        <p style="margin:0;font-size:13px;color:#94a3b8;">安装 Tampermonkey 并放开站点/用户脚本权限后，导入下方脚本，打开 <code>https://aistudio.google.com/prompts/new_chat</code>，在面板点 <b>Copy Declarations JSON</b> 粘贴到右侧 <b>Tools → Function calling → Edit</b>。</p>
+        <h2>1. 获取油猴脚本（推荐直接复制源码）</h2>
+        <p style="margin:0;font-size:13px;color:#94a3b8;">⚠️ 不要用油猴的「实用工具 → 导入」（部分版本不认单文件）。请点下方 <b>复制脚本源码</b> → 在 Tampermonkey 点 <b>添加新脚本</b> → 全选清空模板并粘贴 → <code>Ctrl + S</code> 保存，然后打开 <code>https://aistudio.google.com/prompts/new_chat</code>。</p>
         <div class="actions">
-          <a class="btn primary" href="/gemlatch-aistudio.user.js" download="gemlatch-aistudio.user.js">下载油猴脚本</a>
-          <button class="btn" id="copy-script-btn" type="button">复制脚本源码</button>
+          <button class="btn primary" id="copy-script-btn" type="button">复制脚本源码（推荐）</button>
+          <a class="btn" href="/gemlatch-aistudio.user.js" download="gemlatch-aistudio.user.js">下载 .user.js</a>
           <a class="btn" href="/docs/aistudio-userscript.md" target="_blank" rel="noreferrer">查看中文文档</a>
         </div>
         <div class="status" id="copy-status"></div>
@@ -161,9 +161,12 @@ function renderIndexHtml() {
 
       <div class="card">
         <h2>2. 本地启动 GemLatch 网关</h2>
-        <p style="margin:0;font-size:13px;color:#94a3b8;">在本机仓库目录编译并运行网关（自动生成 <code>secret.key</code>）：</p>
-        <pre>cargo build --release
-./target/release/gemlatch --root /path/to/repo --port 3006</pre>
+        <p style="margin:0;font-size:13px;color:#94a3b8;">在解压目录或编译后目录运行网关（自动生成 <code>secret.key</code>；端口冲突可改 <code>--port 3008</code>）：</p>
+        <pre># Windows（Actions 下载的成品包）
+.\gemlatch.exe --root "D:\你的文件夹" --port 3006
+
+# Linux / macOS（源码编译）
+cargo build --release &amp;&amp; ./target/release/gemlatch --root /path/to/repo --port 3006</pre>
       </div>
     </div>
 
