@@ -1,0 +1,57 @@
+name: Build Windows Bundle (AI Studio)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Build Windows x64 Bundle
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Run bridge integration test
+        run: cargo test --bin gemlatch bridge_endpoints_enforce_auth_origin_and_execute_tools
+
+      - name: Run AI Studio userscript tests
+        run: node tests/aistudio_bridge_test.js
+
+      - name: Assemble ready-to-run Windows folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf bundle
+          mkdir -p bundle/docs
+          cp target/release/gemlatch.exe bundle/gemlatch.exe
+          cp allowlist.toml bundle/allowlist.toml
+          cp gemlatch-aistudio.user.js bundle/gemlatch-aistudio.user.js
+          cp scripts/start-aistudio.bat bundle/start-aistudio.bat
+          cp docs/aistudio-userscript.md bundle/docs/aistudio-userscript.md
+          cp README.zh-CN.md LICENSE NOTICE bundle/
+          ls -la bundle
+
+      - name: Upload Windows bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemlatch-aistudio-windows-x64
+          path: bundle/
+          retention-days: 30
+          if-no-files-found: error
