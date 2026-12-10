@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: gemlatch-windows-x86_64.exe
+            binary: target/release/gemlatch.exe
+          - os: ubuntu-latest
+            artifact: gemlatch-linux-x86_64
+            binary: target/x86_64-unknown-linux-musl/release/gemlatch
+            target: x86_64-unknown-linux-musl
+          - os: macos-latest
+            artifact: gemlatch-macos-aarch64
+            binary: target/aarch64-apple-darwin/release/gemlatch
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install musl toolchain (Linux only)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+
+      - name: Install the Apple Silicon target (macOS only)
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: rustup target add aarch64-apple-darwin
+
+      - name: Cache cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.target }}"
+          else
+            cargo build --release --locked
+          fi
+
+      - name: Verify the Linux binary is statically linked
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          file "${{ matrix.binary }}"
+          if ldd "${{ matrix.binary }}" 2>&1 | grep -q "=>"; then
+            echo "::error::binary is dynamically linked"
+            exit 1
+          fi
+          echo "statically linked"
+
+      - name: Rename binary for release
+        shell: bash
+        run: cp "${{ matrix.binary }}" "${{ matrix.artifact }}"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Assemble per-platform archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          rm -rf build out
+          mkdir -p build out
+
+          # ---- Windows (unzip-and-run) ----
+          WIN_DIR="gemlatch-${TAG}-windows-x86_64"
+          mkdir -p "build/${WIN_DIR}/scripts" "build/${WIN_DIR}/examples" "build/${WIN_DIR}/docs"
+          cp dist/gemlatch-windows-x86_64.exe "build/${WIN_DIR}/gemlatch.exe"
+          cp scripts/start.bat "build/${WIN_DIR}/start.bat"
+          cp scripts/start-delegate.bat "build/${WIN_DIR}/start-delegate.bat"
+          cp allowlist.toml "build/${WIN_DIR}/allowlist.toml"
+          cp -r examples/. "build/${WIN_DIR}/examples/"
+          cp docs/*.md "build/${WIN_DIR}/docs/"
+          cp scripts/start.ps1 scripts/stop.ps1 scripts/rotate-key.ps1 scripts/verify-public.ps1 scripts/start-chrome.ps1 "build/${WIN_DIR}/scripts/"
+          cp README.md README.zh-CN.md LICENSE NOTICE "build/${WIN_DIR}/"
+          ( cd build && zip -r -X "../out/${WIN_DIR}.zip" "${WIN_DIR}" )
+
+          # ---- Linux (unpack-and-run) ----
+          LINUX_DIR="gemlatch-${TAG}-linux-x86_64"
+          mkdir -p "build/${LINUX_DIR}/examples" "build/${LINUX_DIR}/docs"
+          cp dist/gemlatch-linux-x86_64 "build/${LINUX_DIR}/gemlatch"
+          chmod +x "build/${LINUX_DIR}/gemlatch"
+          cp allowlist.toml "build/${LINUX_DIR}/allowlist.toml"
+          cp -r examples/. "build/${LINUX_DIR}/examples/"
+          chmod +x "build/${LINUX_DIR}/examples/dispatch-delegate.sh"
+          cp docs/*.md "build/${LINUX_DIR}/docs/"
+          cp README.md README.zh-CN.md LICENSE NOTICE "build/${LINUX_DIR}/"
+          ( cd build && tar -czf "../out/${LINUX_DIR}.tar.gz" "${LINUX_DIR}" )
+
+          # ---- macOS (unpack-and-run) ----
+          MAC_DIR="gemlatch-${TAG}-macos-aarch64"
+          mkdir -p "build/${MAC_DIR}/examples" "build/${MAC_DIR}/docs"
+          cp dist/gemlatch-macos-aarch64 "build/${MAC_DIR}/gemlatch"
+          chmod +x "build/${MAC_DIR}/gemlatch"
+          cp allowlist.toml "build/${MAC_DIR}/allowlist.toml"
+          cp -r examples/. "build/${MAC_DIR}/examples/"
+          chmod +x "build/${MAC_DIR}/examples/dispatch-delegate.sh"
+          cp docs/*.md "build/${MAC_DIR}/docs/"
+          cp README.md README.zh-CN.md LICENSE NOTICE "build/${MAC_DIR}/"
+          ( cd build && tar -czf "../out/${MAC_DIR}.tar.gz" "${MAC_DIR}" )
+
+          # ---- Checksums for the three archives ----
+          ( cd out && sha256sum *.zip *.tar.gz > SHA256SUMS.txt )
+
+          echo "===== Release contents ====="
+          ls -lR out
+          echo "===== SHA256SUMS.txt ====="
+          cat out/SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            out/*.zip
+            out/*.tar.gz
+            out/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/*.zip
+            out/*.tar.gz
+            out/SHA256SUMS.txt
+          fail_on_unmatched_files: true
