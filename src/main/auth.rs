@@ -182,7 +182,14 @@ pub(super) async fn authenticate_mcp(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
+    if !is_loopback_peer(request.extensions().get::<ConnectInfo<SocketAddr>>()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     authenticate_mcp_with_limit(&auth.key, auth.max_body_bytes, request, next).await
+}
+
+pub(super) fn is_loopback_peer(peer: Option<&ConnectInfo<SocketAddr>>) -> bool {
+    peer.is_some_and(|ConnectInfo(peer)| peer.ip().is_loopback())
 }
 
 pub(super) fn is_private_lan_ip(ip: std::net::IpAddr) -> bool {

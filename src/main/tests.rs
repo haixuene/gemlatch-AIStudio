@@ -1,4 +1,5 @@
 use super::*;
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, header::HOST};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::fs;
@@ -557,6 +558,20 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
 async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     use std::net::IpAddr;
 
+    for (peer, allowed) in [
+        ("127.0.0.1:12345", true),
+        ("[::1]:12345", true),
+        ("192.168.1.42:12345", false),
+        ("8.8.8.8:12345", false),
+    ] {
+        let peer: SocketAddr = peer.parse().unwrap();
+        assert_eq!(
+            is_loopback_peer(Some(&ConnectInfo(peer))),
+            allowed,
+            "unexpected MCP peer policy for {peer}"
+        );
+    }
+
     for private_ip in [
         "10.0.0.1",
         "172.16.0.1",
@@ -642,7 +657,15 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let shutdown = CancellationToken::new();
-    let router = app_with_options(server, manager, key, addr.port(), shutdown.clone(), 2048, true);
+    let router = app_with_options(
+        server,
+        manager,
+        key,
+        addr.port(),
+        shutdown.clone(),
+        2048,
+        true,
+    );
     let server_task = tokio::spawn(async move {
         let _ = axum::serve(
             listener,
@@ -681,9 +704,7 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     // Unauthenticated /health stays strictly loopback-host-only even when --allow-lan is set.
     let local_blocked = send_raw_http(
         addr,
-        &format!(
-            "GET /health HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nConnection: close\r\n\r\n"
-        ),
+        &format!("GET /health HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nConnection: close\r\n\r\n"),
     )
     .await;
     assert!(

@@ -17,11 +17,12 @@ Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
 
 ### 1. 启动本地 GemLatch 网关
 
-- **云端构建（推荐，无需本机装 Rust）**：在 GitHub 仓库的 **Actions → Build Windows Bundle (AI Studio)** 下载 `gemlatch-aistudio-windows-x64` 成品包并解压，运行：
+- **云端构建（推荐，无需本机装 Rust）**：从 GitHub 仓库的 **Releases** 下载最新 Windows x86_64 ZIP 并解压，双击 `start-aistudio.bat`。启动菜单支持输入 `l` 开启局域网手机连接；如果端口被占用，会自动切换并显示实际地址。
+  手动运行网关时可使用：
   ```powershell
   .\gemlatch.exe --root "D:\your\project" --port 3006
   ```
-  如果 `3006` 端口被占用，可改用 `--port 3008`（面板地址同步改成 `http://127.0.0.1:3008`）。
+  手机连接需在命令末尾添加 `--allow-lan`，并仅在可信的同一 Wi-Fi 网络使用；HTTP 未加密，不要将端口转发到公网。
 - **本地自行编译**：
   ```bash
   cargo build --release
@@ -57,13 +58,14 @@ Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
 
 ## 手机端与局域网连接（同 Wi-Fi）
 
-1. **电脑端开启局域网模式**：在 `start-aistudio.bat` 菜单输入 `l` 开启局域网模式，或手动运行 `gemlatch --root "D:\your\project" --port 3006 --allow-lan`。启动后终端会打印类似 `http://192.168.x.x:3006` 的手机连接地址（若弹出 Windows 防火墙，请允许「专用网络」访问）。
+1. **电脑端开启局域网模式**：在 `start-aistudio.bat` 菜单输入 `l` 开启局域网模式，或手动运行 `gemlatch --root "D:\your\project" --port 3006 --allow-lan`。启动后终端会打印手机连接地址（若弹出 Windows 防火墙，只允许「专用网络」访问）。端口冲突时使用启动器显示的实际端口。
 2. **手机浏览器安装 `v0.2.6` 脚本**：iOS Safari 可使用 **Stay** / **Userscripts**，Android 可使用 **Edge / Kiwi + Tampermonkey**。
-3. **手机端交互**：默认自动收起为带状态灯的悬浮按钮并避开 AI Studio 底部 `Chat | Preview | Code` 栏（支持按住上下拖动位置）；点击后以全宽底部抽屉展开、点击遮罩即可收起。将网关地址改为电脑局域网地址 `http://192.168.x.x:3006` 并填入 `secret.key` 即可连接。
+3. **手机端交互**：默认自动收起为带状态灯的悬浮按钮并避开 AI Studio 底部 `Chat | Preview | Code` 栏（支持按住上下拖动位置）；点击后以全宽底部抽屉展开、点击遮罩即可收起。将网关地址改为电脑终端显示的局域网地址并填入 `secret.key` 即可连接。
+   局域网请求使用未加密 HTTP；只在可信 Wi-Fi 使用，勿在公共网络开启，也勿将端口转发到公网。
 
 ## 本地桥接接口一览
 
-所有 `/bridge/*` 接口默认强制要求本机回环连接（显式开启 `--allow-lan` 后额外放行 RFC1918/ULA 局域网私网 IP，公网与链路本地 IP 一律拒绝，且 `/health`、`/local/*`、`/abort` 始终仅限本机回环）、禁止代理转发头、校验 `Host` 与 `Origin` 白名单（仅允许无 Origin 或精确 `https://aistudio.google.com`），并使用常量时间校验 `Authorization: Bearer <secret.key>`：
+所有 `/bridge/*` 接口默认强制要求本机回环连接（显式开启 `--allow-lan` 后仅额外放行 RFC1918 IPv4 局域网私网客户端，公网与链路本地 IP 一律拒绝；MCP 端点及 `/health`、`/local/*`、`/abort` 始终仅限本机回环）、禁止代理转发头、校验 `Host` 与 `Origin` 白名单（仅允许无 Origin 或精确 `https://aistudio.google.com`），并使用常量时间校验 `Authorization: Bearer <secret.key>`：
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |

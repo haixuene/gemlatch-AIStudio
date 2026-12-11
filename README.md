@@ -1,6 +1,6 @@
 # GemLatch AI Studio Bridge
 
-让 **Google AI Studio (`aistudio.google.com`)** 通过**官方原生 `Function calling`** 直接读写你电脑上的本地文件夹（带沙箱隔离、敏感词脱敏、写操作弹窗审批、快照回滚）——**不用公网内网穿透，不用开代理隧道，纯本机直连**。
+让 **Google AI Studio (`aistudio.google.com`)** 通过**官方原生 `Function calling`** 直接读写你电脑上的本地文件夹（带沙箱隔离、敏感词脱敏、写操作弹窗审批、快照回滚）。默认仅本机访问；可选择开启局域网模式，让同一可信 Wi-Fi 下的手机连接。
 
 ---
 
@@ -10,10 +10,7 @@
 
 ### 第 1 步：下载成品包（不用装编译环境）
 
-1. 打开本仓库顶部的 **Actions** → 左侧点 **Build Windows Bundle (AI Studio)** → 点最新一条绿勾记录。
-2. 滑到页面最底部的 **Artifacts**，下载 **`gemlatch-aistudio-windows-x64`** 并解压到一个文件夹（里面已经有编译好的 `gemlatch.exe` 和油猴脚本 `gemlatch-aistudio.user.js`）。
-  
-   （卡了，这应该只有我自己能看见，真实的在这 https://github.com/haixuene/gemlatch-AIStudio/releases/tag/v0.6.3 ）
+1. 打开本仓库的 [Releases 页面](https://github.com/haixuene/gemlatch-AIStudio/releases/latest)，下载最新的 **Windows x86_64 ZIP** 并解压（包含 `gemlatch.exe`、一键启动脚本和油猴脚本）。
 
 ### 第 2 步：在浏览器装油猴脚本（⚠️ 直接复制粘贴，别点「导入」）
 
@@ -23,7 +20,6 @@
 2. 打开浏览器扩展管理页（`chrome://extensions/` 或 `edge://extensions/`）→ 点 Tampermonkey 的 **详情**：
    - 把 **网站访问权限** 改成「在所有网站上」或允许 `https://aistudio.google.com/*`；
    - 打开 **允许运行用户脚本**（老版本浏览器是打开右上角「开发者模式」）。
-   - 实测edge其实是在左下角。
 3. **复制油猴脚本源码**（下面三种方式任选其一，推荐方式 1）：
    - **方式 1（最省事，网页一键复制）**：直接在 GitHub 点开仓库里的 [`gemlatch-aistudio.user.js`](gemlatch-aistudio.user.js)，点代码框右上角的 **复制图标（Copy raw file）**；
    - **方式 2（成品包本地复制）**：用记事本打开解压包里的 `gemlatch-aistudio.user.js`，按 `Ctrl + A` 全选 → `Ctrl + C` 复制；
@@ -32,20 +28,20 @@
 
 ### 第 3 步：在电脑上启动本地网关
 
-以下是AI在放屁，实际直接点start-aistudio.bat就行了，新版加了中文支持，中文文件夹也能直接用。
-
-1. 进入刚才解压的文件夹，在空白处右键 **「在终端中打开」**（PowerShell）。
-2. 输入下面这行命令并回车（把路径换成你想让 AI 看的文件夹）：
+1. 双击解压目录里的 **`start-aistudio.bat`**，粘贴或拖入你想让 AI 看的项目文件夹路径；按回车可复用上次的目录。中文路径也可以直接使用。
+2. 默认仅本机访问。如需手机连接，在启动菜单输入 **`l`** 开启局域网模式；连接地址会显示在终端中。手机和电脑必须连接同一可信 Wi-Fi。首次开启时若 Windows 防火墙弹窗，请只允许「专用网络」。
+3. 端口默认是 **3006**。若该端口已被占用，启动器会提示并自动尝试 **3008**，之后继续查找其他可用端口；请在 AI Studio 面板中填写终端显示的实际地址。
+4. 也可以在 PowerShell 手动启动（把路径换成你想让 AI 看的文件夹）：
    ```powershell
    .\gemlatch.exe --root "D:\你的文件夹" --port 3006
    ```
-   > 💡 如果提示端口被占用（`os error 10048`），把 `3006` 换成 `3008` 就行，例如 `--port 3008`。
-3. 看到 `listening on 127.0.0.1:xxxx` 后**不要关这个黑框**。在同文件夹里会自动生成一个 **`secret.key`** 文件，用记事本打开复制里面那串 43 位字符。
+   > 💡 手动启动需要手机连接时，加上 `--allow-lan`；遇到端口冲突则自行换成其他空闲端口。
+5. 看到网关启动成功后**不要关这个黑框**。在程序同目录会自动生成 **`secret.key`**，用记事本打开并复制里面的 43 位字符。
 
 ### 第 4 步：在 AI Studio 里连上并开聊
 
 1. 打开 `https://aistudio.google.com/prompts/new_chat`，右下角会出现 **GemLatch AI Studio** 黑色面板（中文浏览器自动显示中文界面，点面板右上角 **`EN` / `中文`** 可随时一键切换中英文）。
-2. 填好本地地址（比如 `http://127.0.0.1:3006` 或 `3008`）和刚才复制的 `secret.key`，点蓝色的 **连接并同步（Connect & Sync）**（首次会弹出油猴跨域授权框，点 **始终允许 `127.0.0.1`**）。看到 **`已连接 (8 个工具)`** 就连上了！
+2. 填好本地地址（使用启动器显示的地址；桌面通常为 `http://127.0.0.1:3006`）和 `secret.key`，点蓝色的 **连接并同步（Connect & Sync）**。看到 **`已连接 (8 个工具)`** 就连上了！
 3. 点面板里的蓝色按钮 **`复制 Declarations JSON`**。
 4. 在 AI Studio 页面里点 **Tools → Function calling → Edit**，把里面的默认内容全选清空，粘贴刚才复制的 JSON，点 **Save**。
 5. 直接跟模型说话（比如：*“帮我看看我本地文件夹里都有什么？”*）：
@@ -56,13 +52,14 @@
 
 - **油猴点「导入」不识别 `.user.js`？** → 不要用「导入」，按第 2 步直接复制源码，在油猴里点 **「添加新脚本」→ 全选覆盖粘贴 → `Ctrl + S` 保存**。
 - **右下角没出现黑色面板？** → 回去检查第 2 步的「允许运行用户脚本」和「网站访问权限」，改完刷新 AI Studio 页面。
-- **报 `os error 10048`？** → 端口被别的软件占用了，启动命令换 `--port 3008`，面板地址也改成 `http://127.0.0.1:3008`。
+- **启动器提示端口被占用？** → 它会自动切换到可用端口并显示新地址；把该地址填入 AI Studio 面板即可。手动运行 `gemlatch.exe` 时需要自行更换 `--port`。
 - **模型弹出了 `fx ...` 卡片但没自动填？** → 先确认面板顶部显示 `Connected`，然后点面板里绿色的 **`Run Card Now`** 手动触发；如果还是没反应，展开面板底部的 **DOM Diagnostics** 点 **`Copy DOM Debug`** 提 Issue 即可。
 - **想换另一个文件夹给 AI 看？** → 不用重启黑框，直接在面板里把新路径填进 `Switch` 旁边输入框点切换即可。
 - **想在手机上用 AI Studio 连电脑本地文件？**
-  1. 在电脑端启动 `start-aistudio.bat`，输入 `l` 开启**局域网手机模式**（或命令行运行 `.\gemlatch.exe --root "D:\你的文件夹" --port 3006 --allow-lan`），终端会直接打印出类似 `http://192.168.x.x:3006` 的局域网地址（首次若弹出 Windows 防火墙请勾选「专用网络」并允许）。
+  1. 在电脑端启动 `start-aistudio.bat`，输入 `l` 开启**局域网手机模式**（或命令行运行 `.\gemlatch.exe --root "D:\你的文件夹" --port 3006 --allow-lan`），终端会显示局域网地址；首次若弹出 Windows 防火墙，请只允许「专用网络」。
   2. 手机连同一个 Wi-Fi，在支持用户脚本的浏览器（如 iOS Safari + **Stay / Userscripts** 或 Android **Edge / Kiwi / Via + Tampermonkey**）安装最新版 `gemlatch-aistudio.user.js`（`v0.2.6`），打开 AI Studio。
-  3. 手机端按钮默认悬浮在底部导航栏上方且可上下拖拽，点击后以底部抽屉完整展开；把网关地址改成电脑的 `http://192.168.x.x:3006`，贴入 `secret.key` 点连接即可。
+  3. 手机端按钮默认悬浮在底部导航栏上方且可上下拖拽，点击后以底部抽屉完整展开；把网关地址改成启动器显示的电脑局域网地址（如 `http://192.168.x.x:<实际端口>`），贴入 `secret.key` 点连接即可。
+  > 局域网模式会开放经过密钥认证的桥接接口给可信局域网设备。HTTP 流量未加密；不要在公共 Wi-Fi 使用，也不要将端口转发到公网。
 
 ---
 
@@ -131,7 +128,7 @@ cargo build --release
 ./target/release/gemlatch --root /path/to/repo --port 3006
 
 # 可选高级参数：
-#   --allow-lan          开启局域网手机访问（绑定 0.0.0.0，仅放行私网 RFC1918/ULA IP 且强制 secret.key）
+#   --allow-lan          开启局域网手机访问（绑定 0.0.0.0，仅放行私网 RFC1918 IPv4 且强制 secret.key；MCP 与管理端点仍限本机）
 #   --unrestricted-fs    放开跨目录绝对路径访问（allowlist.toml 与 secret.key 仍受保护）
 #   --enable-shell-exec  启用非沙箱 OS Shell 工具（强烈建议配合面板 Write 审批）
 #   --enable-delegate    启用 TaskBus 委派轮询（/bridge/tasks）
@@ -155,7 +152,7 @@ npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制�
 ### `/bridge/*` 本地 HTTP 接口与安全模型
 
 所有 `/bridge/*` 端点均经过 `authenticate_bridge` 中间件强制校验：
-1. **默认仅限本机回环（可选 `--allow-lan`）**：默认只绑定 `127.0.0.1` 并拒绝非回环连接；显式传入 `--allow-lan` 后仅放行局域网私网 IP（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`），公网与链路本地地址（`169.254.0.0/16`）仍一律拒绝，且 `/health`、`/local/*`、`/abort` 始终仅限本机回环；
+1. **默认仅限本机回环（可选 `--allow-lan`）**：默认只绑定 `127.0.0.1` 并拒绝非回环连接；显式传入 `--allow-lan` 后仅 `/bridge/*` 放行局域网 RFC1918 IPv4（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`），公网与链路本地地址（`169.254.0.0/16`）仍一律拒绝；MCP 端点及 `/health`、`/local/*`、`/abort` 始终仅限本机回环；
 2. **禁止反向代理转发头**：拒绝携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 的请求；
 3. **严格 `Host` 与 `Origin` 白名单**：`Host` 默认必须为 `127.0.0.1` 或 `localhost`（开启 `--allow-lan` 时额外允许私网 IP 与单段 `<name>.local`）；`Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`；
 4. **常量时间 Bearer 鉴权**：使用 `subtle::ConstantTimeEq` 校验 `Authorization: Bearer <secret.key>`；

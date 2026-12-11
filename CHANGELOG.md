@@ -7,11 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Mobile UI & Opt-In Private LAN Support (`v0.2.6`)**:
-  - Gateway CLI `--allow-lan` flag (off by default) binding `0.0.0.0`, printing the detected `http://<LAN-IP>:<port>` URL, enforcing RFC1918/ULA private peer & `Host` checks plus `Access-Control-Allow-Private-Network` preflight while keeping `/health` and `/local/*` strictly loopback-only.
-  - Windows launcher (`scripts/start-aistudio.bat`) shortcut `l` / `lan` to toggle LAN mobile mode and display ready-to-use `http://<LAN-IP>:<port>` URLs.
-  - Mobile-adapted `gemlatch-aistudio.user.js` (`v0.2.6`): centered full-width bottom-sheet drawer with dimmed backdrop, safe-area inset padding, `16px` inputs to prevent iOS Safari zoom, default-collapsed pill button with status dot positioned above AI Studio's bottom bar (vertically thumb-draggable), `GM.xmlHttpRequest` support for iOS Stay/Userscripts, and private LAN URL validation.
-- Windows launcher (`scripts/start-aistudio.bat`) now displays real-time port status, supports one-key port cleanup (`k` / `kill [port]`), custom port switching (`p [port]`), and automatic port-conflict kill-and-launch prompts.
 - Official Chinese localization and live `EN` / `中文` language toggle in `gemlatch-aistudio.user.js` (`v0.2.5`), defaulting automatically to Chinese on Chinese browsers.
 - `rust-toolchain.toml`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, Dependabot config, and Issue/PR templates.
 - Pre-publish verification gate and automatic GitHub Release notes in `.github/workflows/release.yml`, plus graceful `Cargo.lock` detection (`--locked` enforced automatically once `Cargo.lock` is committed).
@@ -24,6 +19,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - Live Google AI Studio `Tools -> Function calling` card detection (`v0.2.2`–`v0.2.4`): Send-button-anchored scanning, Shadow DOM & deep ancestor traversal, Material Symbol ligature handling (`functionworkspace_snapshotdownload`), tightened generating-state check, and automatic turn-counter reset.
 - Prevented Chinese panel action buttons from wrapping mid-word and fixed escaped Windows path display on the local preview page.
+
+## [0.6.4] - 2026-12-11
+
+### Added
+- Opt-in private LAN gateway access for trusted same-network mobile clients, with private-IP/Host checks, authenticated bridge requests, and private-network preflight support; loopback-only behavior remains the default.
+- The MCP endpoint and administrative endpoints remain loopback-only when LAN bridge access is enabled.
+- Mobile-adapted userscript interface and iOS userscript-manager request support.
+- Windows launcher LAN toggle and automatic port fallback (3006 to 3008, then the next available port), with the active desktop/mobile connection URL displayed.
 
 ## [0.6.3] - 2026-12-11
 

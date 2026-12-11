@@ -88,11 +88,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  if (-not $ws -or -not (Test-Path -LiteralPath $ws -PathType Container)) { Write-Host ('[错误] 目录不存在: ' + $ws) -ForegroundColor Red; continue };" ^
   "  $busyNow = Get-PortPids $port;" ^
   "  if ($busyNow -and $busyNow.Count -gt 0) {" ^
-  "    Write-Host ('[冲突] 端口 ' + $port + ' 正被占用: ' + (Format-PortPids $busyNow)) -ForegroundColor Yellow;" ^
-  "    $ans = (Read-Host '直接回车一键杀掉占用进程并启动，输入新端口号切换，或输入 n 取消').Trim();" ^
-  "    if ($ans -match '^(?i)n$') { continue }" ^
-  "    elseif ($ans -match '^\d+$') { $np = [int]$ans; if ($np -ge 1024 -and $np -le 65535) { $port = $np } else { Write-Host '[错误] 无效端口号' -ForegroundColor Red; continue } }" ^
-  "    else { if (-not (Stop-Port $port)) { continue } };" ^
+  "    Write-Host ('[冲突] 端口 ' + $port + ' 已被占用: ' + (Format-PortPids $busyNow)) -ForegroundColor Yellow;" ^
+  "    $nextPort = $port + 2;" ^
+  "    while ($nextPort -le 65535) { $nextPids = Get-PortPids $nextPort; if (-not $nextPids -or $nextPids.Count -eq 0) { break }; $nextPort++ };" ^
+  "    if ($nextPort -gt 65535) { Write-Host '[错误] 没有可用的备用端口（已搜索至 65535）' -ForegroundColor Red; continue };" ^
+  "    $oldPort = $port; $port = $nextPort;" ^
+  "    Write-Host ('[提示] 端口 ' + $oldPort + ' 被占用，已自动切换到 ' + $port + '，请在 AI Studio 面板中使用 http://127.0.0.1:' + $port) -ForegroundColor Cyan;" ^
+  "    if ($lan) { $lanIps = Get-LanIps; if ($lanIps.Count -gt 0) { Write-Host ('[手机连接地址] ' + (($lanIps | ForEach-Object { 'http://' + $_ + ':' + $port }) -join '  或  ')) -ForegroundColor Cyan } };" ^
   "  };" ^
   "  New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null;" ^
   "  Set-Content -LiteralPath $lastFile -Value $ws -Encoding UTF8;" ^

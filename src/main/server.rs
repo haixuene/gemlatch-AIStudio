@@ -249,15 +249,7 @@ pub(super) fn app_with_max_mcp_body(
     shutdown: CancellationToken,
     max_body_bytes: usize,
 ) -> Router {
-    app_with_options(
-        server,
-        manager,
-        key,
-        port,
-        shutdown,
-        max_body_bytes,
-        false,
-    )
+    app_with_options(server, manager, key, port, shutdown, max_body_bytes, false)
 }
 
 pub(super) fn app_with_options(

@@ -13,7 +13,7 @@ use super::AppResult;
 
 #[derive(Parser)]
 #[command(
-    about = "Turn Gemini Web into a local Coding Agent & Antigravity Subagent — loopback-only Streamable HTTP MCP gateway & delegate CLI",
+    about = "Turn Gemini Web into a local Coding Agent & Antigravity Subagent — loopback-first Streamable HTTP MCP gateway with opt-in private LAN bridge access & delegate CLI",
     version,
     subcommand_negates_reqs = true
 )]
