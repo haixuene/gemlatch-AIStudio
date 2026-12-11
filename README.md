@@ -107,7 +107,7 @@ Local Workspace (--root)
 └── .github/workflows/
     ├── build-windows.yml              # 云端编译 Windows 成品包（Node 24 Actions）
     ├── ci.yml                         # 跨平台 Rust test/fmt/clippy + Userscript 测试
-    └── release.yml                    # Tag 触发三平台发布包与构建溯源证明
+    └── release.yml                    # Tag / 手动触发 Windows & Linux 双平台发布包与构建溯源证明
 ```
 
 ### 从源码编译与运行
@@ -147,7 +147,7 @@ npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制�
 所有 `/bridge/*` 端点均经过 `authenticate_bridge` 中间件强制校验：
 1. **仅限本机回环**：校验 `ConnectInfo<SocketAddr>.ip().is_loopback()`；
 2. **禁止反向代理转发头**：拒绝携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 的请求；
-3. **严格 `Host` 与 `Origin` 白名单**：`Host` 必须为 `127.0.0.1` / `localhost` / `[::1]`；`Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`；
+3. **严格 `Host` 与 `Origin` 白名单**：`Host` 必须为 `127.0.0.1` 或 `localhost`；`Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`；
 4. **常量时间 Bearer 鉴权**：使用 `subtle::ConstantTimeEq` 校验 `Authorization: Bearer <secret.key>`；
 5. **全链路工具防护**：`/bridge/tools/call` 直接复用 `McpServer::guarded_call`，不绕过任何沙箱、脱敏、写围栏或超时限制。
 

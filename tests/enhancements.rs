@@ -519,6 +519,56 @@ async fn git_diff_cannot_escape_a_workspace_nested_in_a_repository() {
     assert!(!output.contains("OUTSIDE_SECRET"), "{output}");
 }
 
+#[tokio::test]
+async fn git_diff_in_non_git_directory_returns_concise_error() {
+    let (_workspace, tools) = Workspace::new(None);
+    let output = tools
+        .git_diff(GitDiffArgs::default(), CancellationToken::new())
+        .await;
+    assert_eq!(output, "[ERROR] not a git repository");
+    let staged = tools
+        .git_diff(
+            GitDiffArgs {
+                staged: Some(true),
+                ..GitDiffArgs::default()
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(staged, "[ERROR] not a git repository");
+}
+
+#[tokio::test]
+async fn rollback_last_uses_generic_message_in_non_rust_workspace() {
+    let (workspace, tools) = Workspace::new(None);
+    fs::write(workspace.root.join("notes.txt"), "before\n").unwrap();
+    let patched = tools
+        .safe_patch(
+            SafePatchArgs {
+                edits: vec![PatchEdit {
+                    path: "notes.txt".into(),
+                    old_str: "before".into(),
+                    new_str: "after".into(),
+                    expect: Some(1),
+                    expected_sha256: None,
+                    create: false,
+                }],
+                verify: None,
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(patched.contains("[PATCHED]"), "{patched}");
+    let restored = tools.rollback_last(RollbackLastArgs::default()).await;
+    assert!(restored.contains("[RESTORED]"), "{restored}");
+    assert!(restored.contains("files restored to snapshot"), "{restored}");
+    assert!(!restored.contains("cargo_check"), "{restored}");
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("notes.txt")).unwrap(),
+        "before\n"
+    );
+}
+
 #[test]
 fn outline_integrates_ts_tsx_rust_with_precise_lines_and_skips_generated() {
     let (workspace, tools) = Workspace::new(None);

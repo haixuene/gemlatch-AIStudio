@@ -216,6 +216,19 @@ pub async fn diff(
         pathspecs.push(format!(":(exclude,glob){name}/**"));
     }
     let root = cwd;
+    let mut probe = git(&root);
+    probe.args(["rev-parse", "--is-inside-work-tree"]);
+    let probe_result =
+        run_with_capture(probe, 5000, 1024, CaptureMode::Prefix, cancel.clone()).await?;
+    if probe_result.timed_out || probe_result.cancelled {
+        return Err(io::Error::other(format!(
+            "git rev-parse failed (timed_out={}, cancelled={})",
+            probe_result.timed_out, probe_result.cancelled
+        )));
+    }
+    if probe_result.exit_code != Some(0) || probe_result.stdout.trim() != "true" {
+        return Err(io::Error::other("not a git repository"));
+    }
     let base = if let Some(base) = args.base_ref {
         if base.is_empty()
             || base.starts_with('-')

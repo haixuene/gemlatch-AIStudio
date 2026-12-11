@@ -392,14 +392,28 @@ impl AgentTools {
             None => self.snapshots.most_recent_id()?,
         };
         self.snapshots.restore_snapshot(Some(&id))?;
-        if let Err(error) = self.ledger.lock().map_err(poisoned)?.record_rollback(&id) {
-            return Ok(format!(
-                "[RESTORED] {id}\n[LEDGER ERROR] files restored, state not saved: {error}"
-            ));
-        }
-        Ok(format!(
-            "[RESTORED] {id}\nprevious check is stale; run cargo_check to revalidate"
-        ))
+        let (had_check, prior_preset) = {
+            let mut ledger = self.ledger.lock().map_err(poisoned)?;
+            let data = ledger.data();
+            let had_check = data.last_check.is_some();
+            let prior_preset = data.last_verification.as_ref().map(|v| v.preset.clone());
+            if let Err(error) = ledger.record_rollback(&id) {
+                return Ok(format!(
+                    "[RESTORED] {id}\n[LEDGER ERROR] files restored, state not saved: {error}"
+                ));
+            }
+            (had_check, prior_preset)
+        };
+        let note = if had_check {
+            "previous check is stale; run cargo_check to revalidate".to_owned()
+        } else if let Some(preset) = prior_preset {
+            format!("previous verification ({preset}) is stale; revalidate as needed")
+        } else if self.sandbox.root().join("Cargo.toml").is_file() {
+            "files restored; run cargo_check to revalidate if needed".to_owned()
+        } else {
+            "files restored to snapshot".to_owned()
+        };
+        Ok(format!("[RESTORED] {id}\n{note}"))
     }
 }
 
