@@ -18,10 +18,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cleaned repository of legacy Gemini Web / ngrok / Chrome CDP artifacts and rewrote `README.md` with both a quick-start guide and developer documentation.
 
 ### Fixed
-- `git_diff` now checks `git rev-parse --is-inside-work-tree` before invoking `git diff`, returning a concise `[ERROR] not a git repository` in non-Git folders instead of dumping 130+ lines of `--no-index` usage help.
-- `rollback_last` now tailors its revalidation hint based on prior check/verification history and whether `Cargo.toml` exists, avoiding misleading `cargo_check` prompts in non-Rust workspaces.
 - Live Google AI Studio `Tools -> Function calling` card detection (`v0.2.2`–`v0.2.4`): Send-button-anchored scanning, Shadow DOM & deep ancestor traversal, Material Symbol ligature handling (`functionworkspace_snapshotdownload`), tightened generating-state check, and automatic turn-counter reset.
 - Prevented Chinese panel action buttons from wrapping mid-word and fixed escaped Windows path display on the local preview page.
+
+## [0.6.3] - 2026-12-11
+
+### Added
+- Windows launcher port status, cleanup, custom port selection, and port-conflict recovery commands.
+
+### Fixed
+- `git_diff` now returns a concise error outside Git repositories instead of dumping `git diff --no-index` help.
+- `rollback_last` now gives revalidation guidance appropriate to the workspace and recorded verification history.
 
 ## [0.6.2] - 2026-12-11
 

@@ -558,10 +558,13 @@ async fn rollback_last_uses_generic_message_in_non_rust_workspace() {
             CancellationToken::new(),
         )
         .await;
-    assert!(patched.contains("[PATCHED]"), "{patched}");
+    assert!(patched.contains("[SNAPSHOT]"), "{patched}");
     let restored = tools.rollback_last(RollbackLastArgs::default()).await;
     assert!(restored.contains("[RESTORED]"), "{restored}");
-    assert!(restored.contains("files restored to snapshot"), "{restored}");
+    assert!(
+        restored.contains("files restored to snapshot"),
+        "{restored}"
+    );
     assert!(!restored.contains("cargo_check"), "{restored}");
     assert_eq!(
         fs::read_to_string(workspace.root.join("notes.txt")).unwrap(),
