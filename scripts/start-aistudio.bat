@@ -37,7 +37,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "} else {" ^
   "  $ws = Read-Host '请粘贴或直接拖入目标项目文件夹路径后回车';" ^
   "};" ^
-  "$ws = $ws.Trim().Trim('\"').Trim(\"'\");" ^
+  "$ws = $ws.Trim().Trim([char]34).Trim([char]39);" ^
   "if ($ws.Length -gt 3) { $ws = $ws.TrimEnd('\') };" ^
   "if (-not $ws -or -not (Test-Path -LiteralPath $ws -PathType Container)) {" ^
   "  Write-Host ('[错误] 目录不存在: ' + $ws) -ForegroundColor Red;" ^
