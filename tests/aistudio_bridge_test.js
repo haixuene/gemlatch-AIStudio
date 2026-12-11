@@ -50,12 +50,37 @@ test('generateNonce produces 16 lowercase hex chars', () => {
   assert.match(randomNonce, /^[0-9a-f]{16}$/);
 });
 
-test('normalizeBaseUrl strictly allows only localhost/127.0.0.1 http URLs', () => {
+test('isPrivateLanHost and normalizeBaseUrl allow loopback, RFC1918 LAN IPv4, and single-label .local only over http', () => {
+  assert.equal(bridge.isPrivateLanHost('192.168.1.50'), true);
+  assert.equal(bridge.isPrivateLanHost('10.0.0.8'), true);
+  assert.equal(bridge.isPrivateLanHost('172.16.0.1'), true);
+  assert.equal(bridge.isPrivateLanHost('172.31.255.254'), true);
+  assert.equal(bridge.isPrivateLanHost('my-desktop.local'), true);
+
+  assert.equal(bridge.isPrivateLanHost('172.15.0.1'), false);
+  assert.equal(bridge.isPrivateLanHost('172.32.0.1'), false);
+  assert.equal(bridge.isPrivateLanHost('169.254.169.254'), false);
+  assert.equal(bridge.isPrivateLanHost('192.169.1.1'), false);
+  assert.equal(bridge.isPrivateLanHost('8.8.8.8'), false);
+  assert.equal(bridge.isPrivateLanHost('sub.my-desktop.local'), false);
+  assert.equal(bridge.isPrivateLanHost('evil.example'), false);
+
   assert.equal(bridge.normalizeBaseUrl('http://127.0.0.1:3006/'), 'http://127.0.0.1:3006');
   assert.equal(bridge.normalizeBaseUrl('http://localhost:3006///'), 'http://localhost:3006');
+  assert.equal(bridge.normalizeBaseUrl('http://192.168.1.25:3006/'), 'http://192.168.1.25:3006');
+  assert.equal(bridge.normalizeBaseUrl('http://10.0.0.8:3008'), 'http://10.0.0.8:3008');
+  assert.equal(bridge.normalizeBaseUrl('http://172.20.10.2:3006'), 'http://172.20.10.2:3006');
+  assert.equal(bridge.normalizeBaseUrl('http://my-pc.local:3006/'), 'http://my-pc.local:3006');
+
   assert.throws(() => bridge.normalizeBaseUrl('https://127.0.0.1:3006'));
+  assert.throws(() => bridge.normalizeBaseUrl('https://192.168.1.25:3006'));
   assert.throws(() => bridge.normalizeBaseUrl('http://evil.example:3006'));
+  assert.throws(() => bridge.normalizeBaseUrl('http://8.8.8.8:3006'));
+  assert.throws(() => bridge.normalizeBaseUrl('http://169.254.169.254:3006'));
+  assert.throws(() => bridge.normalizeBaseUrl('http://172.32.0.1:3006'));
+  assert.throws(() => bridge.normalizeBaseUrl('http://sub.my-pc.local:3006'));
   assert.throws(() => bridge.normalizeBaseUrl('http://user:pass@127.0.0.1:3006'));
+  assert.throws(() => bridge.normalizeBaseUrl('http://user:pass@192.168.1.25:3006'));
   assert.throws(() => bridge.normalizeBaseUrl(''));
 });
 

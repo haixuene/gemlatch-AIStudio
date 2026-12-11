@@ -1,22 +1,24 @@
 // ==UserScript==
 // @name         GemLatch AI Studio Bridge
 // @namespace    https://github.com/gemlatch
-// @version      0.2.5
-// @description  Connect Google AI Studio (Official Function Calling & text fallback) to local GemLatch workspace tools via authenticated localhost bridge.
+// @version      0.2.6
+// @description  Connect Google AI Studio (Official Function Calling & text fallback) to local or private-LAN GemLatch workspace tools via authenticated bridge.
 // @match        https://aistudio.google.com/*
 // @grant        GM_xmlhttpRequest
+// @grant        GM.xmlHttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addStyle
 // @connect      127.0.0.1
 // @connect      localhost
+// @connect      *
 // @run-at       document-idle
 // ==/UserScript==
 
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '0.2.5';
+  const SCRIPT_VERSION = '0.2.6';
   const STORAGE_KEY = 'gemlatch_aistudio_config_v2';
 
   const DEFAULT_SELECTORS = {
@@ -130,7 +132,8 @@
     maxResultChars: 60000,
     settleMs: 1200,
     delegatePolling: false,
-    collapsed: false,
+    collapsed: null, // null = auto (collapsed on mobile <= 640px, expanded on desktop)
+    fabBottom: null, // persisted vertical offset (px) for mobile floating button
     selectorOverrides: {},
   };
 
@@ -150,7 +153,8 @@
       statusSubmittedNative: '已提交 {count} 个官方回执（第 {turn}/{max} 轮）',
       statusSentText: '已发送 {count} 个工具结果（第 {turn}/{max} 轮）',
       statusSendFailed: '发送工具结果失败',
-      secConnection: '本地网关连接',
+      secConnection: '网关连接（本机 / 局域网）',
+      phBaseUrl: 'http://127.0.0.1:3006 或 http://192.168.x.x:3006',
       phSecretKey: '粘贴 43 位 secret.key',
       phWorkspace: '输入要切换的本地文件夹路径...',
       btnConnect: '连接并同步',
@@ -158,16 +162,16 @@
       btnResetLoop: '重置循环',
       btnSwitch: '切换目录',
       secProtocol: '官方 Function Calling 与协议',
-      modeNative: '模式：官方 Function Calling（推荐）',
-      modeAuto: '模式：自动（官方卡片 + 文本兜底）',
-      modeText: '模式：纯文本协议（<<<GL_CALL>>>）',
+      modeNative: '官方 Function Calling（推荐）',
+      modeAuto: '自动（官方卡片 + 文本兜底）',
+      modeText: '纯文本协议（<<<GL_CALL>>>）',
       btnCopyDecls: '复制 Declarations JSON',
       btnRunCardNow: '立即执行当前卡片',
       btnInjectSys: '注入系统提示词',
       btnCopySys: '复制系统提示词',
       btnNewNonce: '换新 Nonce',
-      approvalWrites: '审批：写入/执行时弹窗询问（推荐）',
-      approvalAll: '审批：每次调用工具都弹窗询问',
+      approvalWrites: '审批：写入/执行询问（推荐）',
+      approvalAll: '审批：每次调用都弹窗询问',
       approvalAuto: '审批：全部自动放行（谨慎）',
       lblAutoLoop: '自动循环',
       lblMaxTurns: '最大轮数',
@@ -240,7 +244,8 @@
       statusSubmittedNative: 'Submitted {count} native response(s) (turn {turn}/{max})',
       statusSentText: 'Sent {count} result(s) (turn {turn}/{max})',
       statusSendFailed: 'Failed to send tool result',
-      secConnection: 'Local Gateway Connection',
+      secConnection: 'Gateway Connection (Local / LAN)',
+      phBaseUrl: 'http://127.0.0.1:3006 or http://192.168.x.x:3006',
       phSecretKey: 'Paste 43-char secret.key',
       phWorkspace: 'Switch workspace root path...',
       btnConnect: 'Connect & Sync',
@@ -248,9 +253,9 @@
       btnResetLoop: 'Reset Loop',
       btnSwitch: 'Switch',
       secProtocol: 'Official Function Calling & Protocol',
-      modeNative: 'Mode: Official Function Calling (Recommended)',
-      modeAuto: 'Mode: Auto (Official FC + Text Fallback)',
-      modeText: 'Mode: Text Protocol Only (<<<GL_CALL>>>)',
+      modeNative: 'Official Function Calling (Recommended)',
+      modeAuto: 'Auto (Official FC + Text Fallback)',
+      modeText: 'Text Protocol Only (<<<GL_CALL>>>)',
       btnCopyDecls: 'Copy Declarations JSON',
       btnRunCardNow: 'Run Card Now',
       btnInjectSys: 'Inject System Prompt',
@@ -356,6 +361,38 @@
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
+  function isPrivateLanHost(hostname) {
+    const host = String(hostname || '').trim().toLowerCase();
+    if (!host) {
+      return false;
+    }
+    if (host === '127.0.0.1' || host === 'localhost') {
+      return true;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (ipv4) {
+      const octets = ipv4.slice(1).map((n) => Number(n));
+      if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+        return false;
+      }
+      const [a, b] = octets;
+      if (a === 10) {
+        return true;
+      }
+      if (a === 172 && b >= 16 && b <= 31) {
+        return true;
+      }
+      if (a === 192 && b === 168) {
+        return true;
+      }
+      return false;
+    }
+    if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local$/.test(host)) {
+      return true;
+    }
+    return false;
+  }
+
   function normalizeBaseUrl(raw) {
     const trimmed = String(raw || '').trim().replace(/\/+$/, '');
     if (!trimmed) {
@@ -368,10 +405,12 @@
       throw new Error('Invalid Gateway URL');
     }
     if (parsed.protocol !== 'http:') {
-      throw new Error('Gateway URL must use http:// on localhost or 127.0.0.1');
+      throw new Error('Gateway URL must use http:// on localhost or a private LAN IP');
     }
-    if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
-      throw new Error('Gateway URL must point strictly to 127.0.0.1 or localhost');
+    if (!isPrivateLanHost(parsed.hostname)) {
+      throw new Error(
+        'Gateway URL must point strictly to 127.0.0.1, localhost, a private LAN IP (10.x / 172.16-31.x / 192.168.x), or host.local'
+      );
     }
     if (parsed.username || parsed.password) {
       throw new Error('Gateway URL must not contain embedded credentials');
@@ -1558,6 +1597,7 @@
     detectDefaultLang,
     translate,
     generateNonce,
+    isPrivateLanHost,
     normalizeBaseUrl,
     sanitizeSchemaNode,
     convertToolsToAiStudioDeclarations,
@@ -1616,11 +1656,19 @@
 
   function gmRequest({ method, url, headers, body, timeoutMs }) {
     return new Promise((resolve, reject) => {
-      if (typeof GM_xmlhttpRequest !== 'function') {
-        reject(new Error('GM_xmlhttpRequest is unavailable. Ensure Tampermonkey grants it.'));
+      const requestFn =
+        typeof GM_xmlhttpRequest === 'function'
+          ? GM_xmlhttpRequest
+          : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function'
+            ? GM.xmlHttpRequest.bind(GM)
+            : null;
+      if (!requestFn) {
+        reject(new Error('GM_xmlhttpRequest is unavailable. Ensure Tampermonkey/Stay grants it.'));
         return;
       }
-      GM_xmlhttpRequest({
+      const isNarrowViewport = typeof window !== 'undefined' && window.innerWidth <= 640;
+      const isLoopbackUrl = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(String(url || ''));
+      requestFn({
         method: method || 'GET',
         url,
         headers: headers || {},
@@ -1640,10 +1688,14 @@
           });
         },
         onerror() {
-          reject(new Error('Network error reaching local GemLatch gateway'));
+          const hint =
+            isNarrowViewport && isLoopbackUrl
+              ? ' (Mobile: use your PC LAN IP like http://192.168.x.x:3006 and start gemlatch with --allow-lan)'
+              : '';
+          reject(new Error(`Network error reaching GemLatch gateway${hint}`));
         },
         ontimeout() {
-          reject(new Error('Request to local GemLatch gateway timed out'));
+          reject(new Error('Request to GemLatch gateway timed out'));
         },
       });
     });
@@ -1781,6 +1833,14 @@
 
   function injectStyles() {
     const css = `
+      #gl-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 23, 0.52);
+        z-index: 2147482999;
+        backdrop-filter: blur(2px);
+      }
       #gl-dock {
         position: fixed;
         right: 16px;
@@ -1789,24 +1849,46 @@
         font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         font-size: 12px;
         color: #e6edf3;
+        box-sizing: border-box;
+      }
+      #gl-dock *, #gl-dock *::before, #gl-dock *::after {
+        box-sizing: border-box;
       }
       #gl-dock.gl-collapsed #gl-panel { display: none; }
       #gl-dock:not(.gl-collapsed) #gl-toggle-btn { display: none; }
       #gl-toggle-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         background: #111827;
         color: #e6edf3;
         border: 1px solid #334155;
-        border-radius: 6px;
-        padding: 6px 10px;
+        border-radius: 999px;
+        padding: 7px 12px;
         cursor: pointer;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 700;
         box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+        touch-action: none;
+        user-select: none;
       }
       #gl-toggle-btn:hover { background: #1e293b; }
+      .gl-sheet-handle {
+        display: none;
+        width: 38px;
+        height: 4px;
+        border-radius: 999px;
+        background: #475569;
+        margin: 0 auto 4px;
+        flex-shrink: 0;
+      }
       #gl-panel {
         width: 370px;
+        max-width: calc(100vw - 24px);
         max-height: 84vh;
         overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
         background: #0f172a;
         border: 1px solid #334155;
         border-radius: 8px;
@@ -1820,6 +1902,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
         border-bottom: 1px solid #1e293b;
         padding-bottom: 6px;
       }
@@ -1829,6 +1912,10 @@
         display: flex;
         align-items: center;
         gap: 6px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .gl-dot {
         width: 8px;
@@ -1836,6 +1923,7 @@
         border-radius: 50%;
         background: #64748b;
         display: inline-block;
+        flex-shrink: 0;
       }
       .gl-dot.ok { background: #22c55e; }
       .gl-dot.warn { background: #f59e0b; }
@@ -1853,6 +1941,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
+        min-width: 0;
       }
       .gl-row-wrap {
         display: flex;
@@ -1866,6 +1955,7 @@
       }
       .gl-input, .gl-select, .gl-textarea {
         width: 100%;
+        min-width: 0;
         box-sizing: border-box;
         background: #0b1220;
         color: #e6edf3;
@@ -1948,6 +2038,68 @@
         font-size: 11px;
         user-select: none;
       }
+      @media (max-width: 640px) {
+        #gl-backdrop.gl-open {
+          display: block;
+        }
+        #gl-dock.gl-collapsed {
+          right: 10px;
+          left: auto;
+          bottom: var(--gl-fab-bottom, 240px);
+          width: auto;
+        }
+        #gl-dock:not(.gl-collapsed) {
+          left: 0;
+          right: 0;
+          bottom: 0;
+          width: 100%;
+        }
+        #gl-toggle-btn {
+          padding: 8px 12px;
+          font-size: 13px;
+          box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+        }
+        .gl-sheet-handle {
+          display: block;
+        }
+        #gl-panel {
+          width: 100%;
+          max-width: 100%;
+          max-height: 78dvh;
+          border-radius: 16px 16px 0 0;
+          border-left: none;
+          border-right: none;
+          border-bottom: none;
+          padding: 10px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+          gap: 10px;
+        }
+        .gl-section {
+          padding: 10px;
+          gap: 8px;
+          border-radius: 8px;
+        }
+        .gl-title {
+          font-size: 14px;
+        }
+        .gl-label, .gl-details summary {
+          font-size: 12px;
+        }
+        .gl-input, .gl-select, .gl-textarea {
+          font-size: 16px;
+          min-height: 40px;
+          padding: 7px 10px;
+          border-radius: 6px;
+        }
+        .gl-btn {
+          min-height: 36px;
+          padding: 7px 11px;
+          font-size: 13px;
+          border-radius: 6px;
+        }
+        .gl-mono, .gl-log, .gl-pre {
+          font-size: 12px;
+        }
+      }
     `;
     if (typeof GM_addStyle === 'function') {
       GM_addStyle(css);
@@ -2017,8 +2169,12 @@
       if (ui.statusText) {
         ui.statusText.textContent = text;
       }
+      const dotClass = `gl-dot ${kind === 'ok' || kind === 'warn' || kind === 'err' ? kind : ''}`;
       if (ui.dot) {
-        ui.dot.className = `gl-dot ${kind === 'ok' || kind === 'warn' || kind === 'err' ? kind : ''}`;
+        ui.dot.className = dotClass;
+      }
+      if (ui.fabDot) {
+        ui.fabDot.className = dotClass;
       }
     }
 
@@ -2797,17 +2953,95 @@
       }
       injectStyles();
 
-      const dock = el('div', { id: 'gl-dock', className: config.collapsed ? 'gl-collapsed' : '' });
+      const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 640;
+      const initialCollapsed =
+        typeof config.collapsed === 'boolean' ? config.collapsed : isMobileViewport;
+      config.collapsed = initialCollapsed;
 
-      const toggleBtn = el('button', {
-        id: 'gl-toggle-btn',
-        text: 'GemLatch',
+      const backdrop = el('div', {
+        id: 'gl-backdrop',
+        className: initialCollapsed ? '' : 'gl-open',
         onClick: () => {
-          config.collapsed = !config.collapsed;
-          saveConfig(config);
-          dock.className = config.collapsed ? 'gl-collapsed' : '';
+          setCollapsed(true);
         },
       });
+
+      const dock = el('div', { id: 'gl-dock', className: initialCollapsed ? 'gl-collapsed' : '' });
+      if (typeof config.fabBottom === 'number' && Number.isFinite(config.fabBottom)) {
+        const clamped = Math.max(84, Math.min(config.fabBottom, Math.max(180, window.innerHeight - 96)));
+        dock.style.setProperty('--gl-fab-bottom', `${Math.round(clamped)}px`);
+      }
+
+      function setCollapsed(nextCollapsed) {
+        config.collapsed = Boolean(nextCollapsed);
+        saveConfig(config);
+        dock.className = config.collapsed ? 'gl-collapsed' : '';
+        backdrop.className = config.collapsed ? '' : 'gl-open';
+      }
+
+      ui.fabDot = el('span', { className: 'gl-dot' });
+      let dragState = null;
+      let suppressNextClick = false;
+      const toggleBtn = el('button', {
+        id: 'gl-toggle-btn',
+        type: 'button',
+        onClick: () => {
+          if (suppressNextClick) {
+            suppressNextClick = false;
+            return;
+          }
+          setCollapsed(!config.collapsed);
+        },
+      }, [ui.fabDot, 'GemLatch']);
+
+      toggleBtn.addEventListener('pointerdown', (e) => {
+        if (typeof window === 'undefined' || window.innerWidth > 640) {
+          return;
+        }
+        const rect = dock.getBoundingClientRect();
+        dragState = {
+          pointerId: e.pointerId,
+          startY: e.clientY,
+          startBottom: window.innerHeight - rect.bottom,
+          moved: false,
+        };
+        if (typeof toggleBtn.setPointerCapture === 'function') {
+          try {
+            toggleBtn.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore capture errors on synthetic events.
+          }
+        }
+      });
+
+      toggleBtn.addEventListener('pointermove', (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) {
+          return;
+        }
+        const dy = e.clientY - dragState.startY;
+        if (!dragState.moved && Math.abs(dy) >= 6) {
+          dragState.moved = true;
+        }
+        if (dragState.moved) {
+          const maxBottom = Math.max(180, window.innerHeight - 96);
+          const nextBottom = Math.max(84, Math.min(dragState.startBottom - dy, maxBottom));
+          dock.style.setProperty('--gl-fab-bottom', `${Math.round(nextBottom)}px`);
+          config.fabBottom = Math.round(nextBottom);
+        }
+      });
+
+      const finishDrag = (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) {
+          return;
+        }
+        if (dragState.moved) {
+          suppressNextClick = true;
+          saveConfig(config);
+        }
+        dragState = null;
+      };
+      toggleBtn.addEventListener('pointerup', finishDrag);
+      toggleBtn.addEventListener('pointercancel', finishDrag);
 
       ui.dot = el('span', { className: 'gl-dot' });
       ui.statusText = el('span', { className: 'gl-mono', text: state.statusText });
@@ -2829,17 +3063,19 @@
         className: 'gl-btn',
         text: t('minimizeBtn'),
         onClick: () => {
-          config.collapsed = true;
-          saveConfig(config);
-          dock.className = 'gl-collapsed';
+          setCollapsed(true);
         },
       });
 
       const urlInput = el('input', {
         className: 'gl-input',
-        type: 'text',
+        type: 'url',
+        inputmode: 'url',
+        autocapitalize: 'off',
+        autocorrect: 'off',
+        spellcheck: 'false',
         value: config.baseUrl,
-        placeholder: 'http://127.0.0.1:3006',
+        placeholder: t('phBaseUrl'),
         onChange: (e) => {
           config.baseUrl = e.target.value.trim();
           saveConfig(config);
@@ -3038,6 +3274,7 @@
         langBtn.setAttribute('title', t('langSwitchTitle'));
         collapseBtn.textContent = t('minimizeBtn');
         secConnLabel.textContent = t('secConnection');
+        urlInput.setAttribute('placeholder', t('phBaseUrl'));
         keyInput.setAttribute('placeholder', t('phSecretKey'));
         ui.workspaceInput.setAttribute('placeholder', t('phWorkspace'));
         btnConnect.textContent = t('btnConnect');
@@ -3075,6 +3312,7 @@
       }
 
       const panel = el('div', { id: 'gl-panel' }, [
+        el('div', { className: 'gl-sheet-handle' }),
         el('div', { className: 'gl-header' }, [
           el('div', { className: 'gl-title' }, [ui.dot, `GemLatch AI Studio v${SCRIPT_VERSION}`]),
           el('div', { className: 'gl-row' }, [langBtn, collapseBtn]),
@@ -3124,6 +3362,7 @@
 
       dock.appendChild(panel);
       dock.appendChild(toggleBtn);
+      document.body.appendChild(backdrop);
       document.body.appendChild(dock);
 
       if (config.secretKey) {

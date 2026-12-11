@@ -59,6 +59,10 @@
 - **报 `os error 10048`？** → 端口被别的软件占用了，启动命令换 `--port 3008`，面板地址也改成 `http://127.0.0.1:3008`。
 - **模型弹出了 `fx ...` 卡片但没自动填？** → 先确认面板顶部显示 `Connected`，然后点面板里绿色的 **`Run Card Now`** 手动触发；如果还是没反应，展开面板底部的 **DOM Diagnostics** 点 **`Copy DOM Debug`** 提 Issue 即可。
 - **想换另一个文件夹给 AI 看？** → 不用重启黑框，直接在面板里把新路径填进 `Switch` 旁边输入框点切换即可。
+- **想在手机上用 AI Studio 连电脑本地文件？**
+  1. 在电脑端启动 `start-aistudio.bat`，输入 `l` 开启**局域网手机模式**（或命令行运行 `.\gemlatch.exe --root "D:\你的文件夹" --port 3006 --allow-lan`），终端会直接打印出类似 `http://192.168.x.x:3006` 的局域网地址（首次若弹出 Windows 防火墙请勾选「专用网络」并允许）。
+  2. 手机连同一个 Wi-Fi，在支持用户脚本的浏览器（如 iOS Safari + **Stay / Userscripts** 或 Android **Edge / Kiwi / Via + Tampermonkey**）安装最新版 `gemlatch-aistudio.user.js`（`v0.2.6`），打开 AI Studio。
+  3. 手机端按钮默认悬浮在底部导航栏上方且可上下拖拽，点击后以底部抽屉完整展开；把网关地址改成电脑的 `http://192.168.x.x:3006`，贴入 `secret.key` 点连接即可。
 
 ---
 
@@ -70,14 +74,14 @@
 Google AI Studio (https://aistudio.google.com)
   │  Official Tools -> Function calling (native mat-expansion-panel / ms-function-call-chunk)
   ▼
-Tampermonkey Userscript (gemlatch-aistudio.user.js v0.2.5)
+Tampermonkey Userscript (gemlatch-aistudio.user.js v0.2.6)
   │  1. Exports flattened FunctionDeclaration[] JSON (no $ref / $defs / additionalProperties)
   │  2. Detects pending official Function Call cards (Send-button & Shadow-DOM-aware traversal)
-  │  3. Enforces human-in-the-loop approval for write/exec tools (built-in ZH/EN live UI toggle)
-  │  4. Calls local /bridge/* via GM_xmlhttpRequest (Bearer secret.key)
+  │  3. Enforces human-in-the-loop approval for write/exec tools (built-in ZH/EN + mobile bottom sheet)
+  │  4. Calls local / private-LAN /bridge/* via GM_xmlhttpRequest / GM.xmlHttpRequest (Bearer secret.key)
   │  5. Injects structured JSON response into official Function Response input & submits
   ▼
-GemLatch Local Rust Gateway (http://127.0.0.1:<port>/bridge/*)
+GemLatch Local Rust Gateway (http://127.0.0.1:<port>/bridge/* | optional --allow-lan)
   │  Delegates all tool execution to McpServer::guarded_call
   │  Enforces: SandboxPath · Redactor · WriteFence · Snapshot/Rollback · ExecutionGuard · TaskBus
   ▼
@@ -90,7 +94,7 @@ Local Workspace (--root)
 .
 ├── Cargo.toml                         # Rust 2024 (1.96+) 单二进制网关工程
 ├── allowlist.toml                     # scoped_exec 命令白名单、脱敏与写围栏配置
-├── gemlatch-aistudio.user.js          # Google AI Studio 油猴桥接脚本 (v0.2.5，内置中英切换)
+├── gemlatch-aistudio.user.js          # Google AI Studio 油猴桥接脚本 (v0.2.6，桌面+手机底部抽屉+中英切换)
 ├── package.json                       # 零依赖 Node >= 22 预览与单测脚本入口
 ├── docs/
 │   └── aistudio-userscript.md         # AI Studio 桥接详细中文说明
@@ -127,6 +131,7 @@ cargo build --release
 ./target/release/gemlatch --root /path/to/repo --port 3006
 
 # 可选高级参数：
+#   --allow-lan          开启局域网手机访问（绑定 0.0.0.0，仅放行私网 RFC1918/ULA IP 且强制 secret.key）
 #   --unrestricted-fs    放开跨目录绝对路径访问（allowlist.toml 与 secret.key 仍受保护）
 #   --enable-shell-exec  启用非沙箱 OS Shell 工具（强烈建议配合面板 Write 审批）
 #   --enable-delegate    启用 TaskBus 委派轮询（/bridge/tasks）
@@ -143,16 +148,16 @@ npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制�
 | 维度 | 当前支持范围 |
 | --- | --- |
 | **发布二进制（Release）** | Windows `x86_64`（`.zip`）、Linux `x86_64` musl 静态二进制（`.tar.gz`） |
-| **浏览器与脚本管理器** | Chrome / Edge / Brave + Tampermonkey 5.x（打开 `https://aistudio.google.com`） |
+| **浏览器与脚本管理器** | 桌面 Chrome / Edge / Brave + Tampermonkey 5.x；移动端 iOS Safari (Stay / Userscripts) 与 Android (Edge / Kiwi + Tampermonkey) |
 | **Rust 工具链** | Stable Rust `1.96+`（Edition 2024，仓库内附 `rust-toolchain.toml`） |
 | **Node.js（可选）** | Node.js `22+`（零第三方依赖，仅用于脚本语法检查、单测与本地预览页） |
 
 ### `/bridge/*` 本地 HTTP 接口与安全模型
 
 所有 `/bridge/*` 端点均经过 `authenticate_bridge` 中间件强制校验：
-1. **仅限本机回环**：校验 `ConnectInfo<SocketAddr>.ip().is_loopback()`；
+1. **默认仅限本机回环（可选 `--allow-lan`）**：默认只绑定 `127.0.0.1` 并拒绝非回环连接；显式传入 `--allow-lan` 后仅放行局域网私网 IP（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`），公网与链路本地地址（`169.254.0.0/16`）仍一律拒绝，且 `/health`、`/local/*`、`/abort` 始终仅限本机回环；
 2. **禁止反向代理转发头**：拒绝携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 的请求；
-3. **严格 `Host` 与 `Origin` 白名单**：`Host` 必须为 `127.0.0.1` 或 `localhost`；`Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`；
+3. **严格 `Host` 与 `Origin` 白名单**：`Host` 默认必须为 `127.0.0.1` 或 `localhost`（开启 `--allow-lan` 时额外允许私网 IP 与单段 `<name>.local`）；`Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`；
 4. **常量时间 Bearer 鉴权**：使用 `subtle::ConstantTimeEq` 校验 `Authorization: Bearer <secret.key>`；
 5. **全链路工具防护**：`/bridge/tools/call` 直接复用 `McpServer::guarded_call`，不绕过任何沙箱、脱敏、写围栏或超时限制。
 

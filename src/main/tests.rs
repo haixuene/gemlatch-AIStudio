@@ -552,3 +552,145 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
     shutdown.cancel();
     server_task.abort();
 }
+
+#[tokio::test]
+async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
+    use std::net::IpAddr;
+
+    for private_ip in [
+        "10.0.0.1",
+        "172.16.0.1",
+        "172.31.255.254",
+        "192.168.1.42",
+        "::ffff:192.168.1.42",
+        "fd12:3456::1",
+    ] {
+        let ip: IpAddr = private_ip.parse().unwrap();
+        assert!(is_private_lan_ip(ip), "expected private LAN IP: {ip}");
+    }
+    for blocked_ip in [
+        "8.8.8.8",
+        "169.254.169.254",
+        "172.32.0.1",
+        "192.169.1.1",
+        "fe80::1",
+        "2001:4860:4860::8888",
+    ] {
+        let ip: IpAddr = blocked_ip.parse().unwrap();
+        assert!(!is_private_lan_ip(ip), "expected blocked IP: {ip}");
+    }
+
+    let mut lan_headers = HeaderMap::new();
+    lan_headers.insert(HOST, "192.168.1.42:3006".parse().unwrap());
+    assert!(bridge_headers_allowed(&lan_headers, false).is_err());
+    assert!(bridge_headers_allowed(&lan_headers, true).is_ok());
+
+    let mut mdns_headers = HeaderMap::new();
+    mdns_headers.insert(HOST, "my-pc.local:3006".parse().unwrap());
+    assert!(bridge_headers_allowed(&mdns_headers, false).is_err());
+    assert!(bridge_headers_allowed(&mdns_headers, true).is_ok());
+
+    for bad_host in [
+        "169.254.169.254:3006",
+        "8.8.8.8:3006",
+        "evil.example:3006",
+        "sub.my-pc.local:3006",
+    ] {
+        let mut bad = HeaderMap::new();
+        bad.insert(HOST, bad_host.parse().unwrap());
+        assert!(
+            bridge_headers_allowed(&bad, true).is_err(),
+            "expected rejected host: {bad_host}"
+        );
+    }
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("root");
+    fs::create_dir(&root).unwrap();
+    let allowlist = dir.path().join("allowlist.toml");
+    fs::write(&allowlist, include_str!("../../allowlist.toml")).unwrap();
+    let key_file = dir.path().join("secret.key");
+    let key = load_key(&key_file, false).unwrap();
+    let key_str = std::str::from_utf8(&key.0).unwrap().to_owned();
+    let protected = vec![allowlist.clone(), key_file.clone()];
+
+    let tools = AgentTools::new_with_options(&root, &allowlist, false, protected.clone())
+        .unwrap()
+        .with_shell_exec(false)
+        .with_delegate(false)
+        .unwrap();
+    let guard = ExecutionGuard::new();
+    let shared = Arc::new(std::sync::RwLock::new(Arc::new(tools)));
+    let manager = Arc::new(WorkspaceManager {
+        current: shared.clone(),
+        switch_lock: tokio::sync::Mutex::new(()),
+        allowlist_path: allowlist,
+        key_file_path: key_file,
+        allow_shell_exec: false,
+        enable_delegate: false,
+        allow_read_image: false,
+        unrestricted_fs: false,
+        protected_paths: protected,
+        cli_read_roots: Vec::new(),
+        allow_broad_read_root: false,
+        no_redact: false,
+        redaction_key: None,
+        runtime: None,
+    });
+    let server = McpServer::from_shared(shared, guard, ToolOptions::default());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let shutdown = CancellationToken::new();
+    let router = app_with_options(server, manager, key, addr.port(), shutdown.clone(), 2048, true);
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+    let port = addr.port();
+
+    let pna = send_raw_http(
+        addr,
+        &format!(
+            "OPTIONS /bridge/health HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: https://aistudio.google.com\r\nAccess-Control-Request-Private-Network: true\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(pna.starts_with("HTTP/1.1 204"), "pna: {pna}");
+    assert!(
+        pna.to_ascii_lowercase()
+            .contains("access-control-allow-private-network: true"),
+        "pna headers: {pna}"
+    );
+
+    let health_lan = send_raw_http(
+        addr,
+        &format!(
+            "GET /bridge/health HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nAuthorization: Bearer {key_str}\r\nOrigin: https://aistudio.google.com\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        health_lan.starts_with("HTTP/1.1 200") && health_lan.contains("\"lan_enabled\":true"),
+        "health_lan: {health_lan}"
+    );
+
+    // Unauthenticated /health stays strictly loopback-host-only even when --allow-lan is set.
+    let local_blocked = send_raw_http(
+        addr,
+        &format!(
+            "GET /health HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        local_blocked.starts_with("HTTP/1.1 403"),
+        "local_blocked: {local_blocked}"
+    );
+
+    shutdown.cancel();
+    server_task.abort();
+}

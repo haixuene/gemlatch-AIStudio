@@ -6,9 +6,9 @@
 
 ```text
 Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
-  ↕ Tampermonkey 油猴脚本（gemlatch-aistudio.user.js v0.2.5，内置中文/EN 一键切换）
-  ↕ 自动识别原生 Function Call 卡片 → 审批 → 调本地网关 → 填入 JSON 回执并提交
-本地 GemLatch 网关（http://127.0.0.1:3006/bridge/*）
+  ↕ Tampermonkey / Stay 油猴脚本（gemlatch-aistudio.user.js v0.2.6，支持桌面浮窗 + 手机底部抽屉 + 中英切换）
+  ↕ 自动识别原生 Function Call 卡片 → 审批 → 调本机或局域网网关 → 填入 JSON 回执并提交
+本地 GemLatch 网关（http://127.0.0.1:3006/bridge/*，可选 --allow-lan 供同 Wi-Fi 手机直连）
   ↕ 复用全部核心能力：SandboxPath / Redactor / WriteFence / Snapshot / ExecutionGuard / TaskBus
 本地代码仓库
 ```
@@ -55,9 +55,15 @@ Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
   - **写入/执行类工具**（`safe_patch`、`scoped_exec`、`shell_exec`、`rollback_last`）默认在面板内弹出审批卡片（**Allow Once / Allow Writes (Session) / Deny**），确认后才真正执行。
 - 如需立刻手动触发当前页面上的卡片，可直接点面板里的绿色 **Run Card Now**；若 Google 调整了 AI Studio 卡片结构，可在底部折叠栏点 **Probe DOM** 或 **Copy DOM Debug** 查看/导出脱敏结构信息并微调选择器（或临时切换为 `Auto` / `Text Protocol Only` 兜底模式）。
 
+## 手机端与局域网连接（同 Wi-Fi）
+
+1. **电脑端开启局域网模式**：在 `start-aistudio.bat` 菜单输入 `l` 开启局域网模式，或手动运行 `gemlatch --root "D:\your\project" --port 3006 --allow-lan`。启动后终端会打印类似 `http://192.168.x.x:3006` 的手机连接地址（若弹出 Windows 防火墙，请允许「专用网络」访问）。
+2. **手机浏览器安装 `v0.2.6` 脚本**：iOS Safari 可使用 **Stay** / **Userscripts**，Android 可使用 **Edge / Kiwi + Tampermonkey**。
+3. **手机端交互**：默认自动收起为带状态灯的悬浮按钮并避开 AI Studio 底部 `Chat | Preview | Code` 栏（支持按住上下拖动位置）；点击后以全宽底部抽屉展开、点击遮罩即可收起。将网关地址改为电脑局域网地址 `http://192.168.x.x:3006` 并填入 `secret.key` 即可连接。
+
 ## 本地桥接接口一览
 
-所有 `/bridge/*` 接口均强制要求本机回环连接、禁止代理转发头、校验 `Host` 与 `Origin` 白名单（仅允许无 Origin 或精确 `https://aistudio.google.com`），并使用常量时间校验 `Authorization: Bearer <secret.key>`：
+所有 `/bridge/*` 接口默认强制要求本机回环连接（显式开启 `--allow-lan` 后额外放行 RFC1918/ULA 局域网私网 IP，公网与链路本地 IP 一律拒绝，且 `/health`、`/local/*`、`/abort` 始终仅限本机回环）、禁止代理转发头、校验 `Host` 与 `Origin` 白名单（仅允许无 Origin 或精确 `https://aistudio.google.com`），并使用常量时间校验 `Authorization: Bearer <secret.key>`：
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |

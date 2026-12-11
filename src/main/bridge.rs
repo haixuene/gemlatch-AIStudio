@@ -15,6 +15,7 @@ use super::server::LocalAppState;
 pub(super) struct BridgeAppState {
     pub(super) local: LocalAppState,
     pub(super) shutdown: CancellationToken,
+    pub(super) allow_lan: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -75,6 +76,7 @@ async fn bridge_health(State(state): State<BridgeAppState>) -> Json<Value> {
         "delegate": srv.enable_delegate(),
         "read_image": srv.allow_read_image(),
         "redaction": tools.redactor().is_enabled(),
+        "lan_enabled": state.allow_lan,
         "extra_read_roots_count": tools.read_roots().len(),
         "root": root_display,
         "fs_mode": fs_mode,

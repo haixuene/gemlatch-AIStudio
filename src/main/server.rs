@@ -227,10 +227,20 @@ pub(super) fn app(
     key: SecretKey,
     port: u16,
     shutdown: CancellationToken,
+    allow_lan: bool,
 ) -> Router {
-    app_with_max_mcp_body(server, manager, key, port, shutdown, MAX_MCP_BODY_BYTES)
+    app_with_options(
+        server,
+        manager,
+        key,
+        port,
+        shutdown,
+        MAX_MCP_BODY_BYTES,
+        allow_lan,
+    )
 }
 
+#[cfg(test)]
 pub(super) fn app_with_max_mcp_body(
     server: McpServer,
     manager: Arc<WorkspaceManager>,
@@ -238,6 +248,26 @@ pub(super) fn app_with_max_mcp_body(
     port: u16,
     shutdown: CancellationToken,
     max_body_bytes: usize,
+) -> Router {
+    app_with_options(
+        server,
+        manager,
+        key,
+        port,
+        shutdown,
+        max_body_bytes,
+        false,
+    )
+}
+
+pub(super) fn app_with_options(
+    server: McpServer,
+    manager: Arc<WorkspaceManager>,
+    key: SecretKey,
+    port: u16,
+    shutdown: CancellationToken,
+    max_body_bytes: usize,
+    allow_lan: bool,
 ) -> Router {
     let allow_shell_exec = server.allow_shell_exec();
     let enable_delegate = server.enable_delegate();
@@ -262,6 +292,7 @@ pub(super) fn app_with_max_mcp_body(
     let auth_state = McpAuthState {
         key: Arc::new(key),
         max_body_bytes,
+        allow_lan,
     };
     let service = StreamableHttpService::new(
         move || Ok(server.clone()),
@@ -278,6 +309,7 @@ pub(super) fn app_with_max_mcp_body(
         .with_state(BridgeAppState {
             local: local_state.clone(),
             shutdown,
+            allow_lan,
         })
         .route_layer(middleware::from_fn_with_state(
             auth_state,

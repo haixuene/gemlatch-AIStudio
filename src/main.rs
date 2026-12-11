@@ -37,6 +37,15 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const KEY_LENGTH: usize = 43;
 const MAX_MCP_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+fn detect_lan_ipv4() -> Option<Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(8, 8, 8, 8), 80)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
+        _ => None,
+    }
+}
+
 async fn run(cli: Cli) -> AppResult<()> {
     let root = match cli.root {
         Some(path) => {
@@ -52,9 +61,28 @@ async fn run(cli: Cli) -> AppResult<()> {
             return Err(io::Error::other("--root must be a non-empty existing directory").into());
         }
     };
-    if !matches!(cli.host.as_str(), "127.0.0.1" | "localhost") {
-        return Err(io::Error::other("--host must be exactly 127.0.0.1 or localhost").into());
-    }
+    let bind_ip = if cli.allow_lan {
+        match cli.host.as_str() {
+            "127.0.0.1" | "localhost" | "0.0.0.0" => Ipv4Addr::UNSPECIFIED,
+            other => match other.parse::<Ipv4Addr>() {
+                Ok(ip) if ip.is_private() => ip,
+                _ => {
+                    return Err(io::Error::other(
+                        "with --allow-lan, --host must be 0.0.0.0, 127.0.0.1, localhost, or a private RFC1918 IPv4 address",
+                    )
+                    .into());
+                }
+            },
+        }
+    } else {
+        if !matches!(cli.host.as_str(), "127.0.0.1" | "localhost") {
+            return Err(io::Error::other(
+                "--host must be 127.0.0.1 or localhost (pass --allow-lan to expose authenticated /bridge/* on private LAN)",
+            )
+            .into());
+        }
+        Ipv4Addr::LOCALHOST
+    };
     let exe_dir = std::env::current_exe()?
         .parent()
         .ok_or_else(|| io::Error::other("executable has no parent directory"))?
@@ -102,7 +130,7 @@ async fn run(cli: Cli) -> AppResult<()> {
         enable_delegate,
         allow_read_image,
     };
-    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, cli.port)).await?;
+    let listener = tokio::net::TcpListener::bind((bind_ip, cli.port)).await?;
     let address = listener.local_addr()?;
     let key = load_key(&key_file, cli.rotate_key)?;
     let tools = tools.with_redaction(cli.no_redact, Some(key.as_str()))?;
@@ -142,14 +170,33 @@ async fn run(cli: Cli) -> AppResult<()> {
     let server = McpServer::from_shared(shared_tools, guard.clone(), tool_options);
     manager.resume_managed_workspace().await?;
     manager.monitor_managed_tasks(guard.clone(), shutdown.clone());
-    let router = app(server, manager, key, address.port(), shutdown.clone());
+    let router = app(
+        server,
+        manager,
+        key,
+        address.port(),
+        shutdown.clone(),
+        cli.allow_lan,
+    );
     if unrestricted_fs {
         eprintln!(
             "WARNING: gemlatch --unrestricted-fs is ENABLED (absolute/cross-directory filesystem access; allowlist.toml and secret.key remain protected)"
         );
     }
+    if cli.allow_lan {
+        let lan_hint = if bind_ip.is_private() {
+            format!("http://{bind_ip}:{}", address.port())
+        } else if let Some(lan_ip) = detect_lan_ipv4() {
+            format!("http://{lan_ip}:{}", address.port())
+        } else {
+            format!("http://<your-lan-ip>:{}", address.port())
+        };
+        eprintln!(
+            "WARNING: gemlatch --allow-lan is ENABLED (authenticated /bridge/* accepts private RFC1918 LAN clients; /health and /local/* stay loopback-only). Mobile URL: {lan_hint}"
+        );
+    }
     eprintln!(
-        "gemlatch listening on {address}; tools={}; shell_exec={}; delegate={}; fs_mode={}; stateless Streamable HTTP; private path redacted",
+        "gemlatch listening on {address}; tools={}; shell_exec={}; delegate={}; lan={}; fs_mode={}; stateless Streamable HTTP; private path redacted",
         tool_definitions_with_options(tool_options).len(),
         if allow_shell_exec {
             "enabled"
@@ -161,6 +208,7 @@ async fn run(cli: Cli) -> AppResult<()> {
         } else {
             "disabled"
         },
+        if cli.allow_lan { "enabled" } else { "disabled" },
         if unrestricted_fs {
             "unrestricted"
         } else {

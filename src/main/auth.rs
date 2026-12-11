@@ -9,7 +9,7 @@ use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     AUTHORIZATION, CONTENT_LENGTH, HOST, ORIGIN, VARY,
 };
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, uri::Authority};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, uri::Authority};
 use axum::middleware::Next;
 use axum::response::Response;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -129,6 +129,7 @@ pub(super) fn load_key(path: &Path, rotate: bool) -> AppResult<SecretKey> {
 pub(super) struct McpAuthState {
     pub(super) key: Arc<SecretKey>,
     pub(super) max_body_bytes: usize,
+    pub(super) allow_lan: bool,
 }
 
 async fn enforce_body_limit(
@@ -184,12 +185,57 @@ pub(super) async fn authenticate_mcp(
     authenticate_mcp_with_limit(&auth.key, auth.max_body_bytes, request, next).await
 }
 
+pub(super) fn is_private_lan_ip(ip: std::net::IpAddr) -> bool {
+    match ip.to_canonical() {
+        // Strictly RFC1918 private LAN ranges (10/8, 172.16/12, 192.168/16).
+        // Excludes link-local/cloud metadata (169.254/16) and public routable IPs.
+        std::net::IpAddr::V4(v4) => v4.is_private(),
+        // Strictly RFC4193 IPv6 Unique Local Addresses (fc00::/7).
+        std::net::IpAddr::V6(v6) => (v6.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
+fn is_single_label_mdns(host: &str) -> bool {
+    let Some(label) = host.strip_suffix(".local") else {
+        return false;
+    };
+    !label.is_empty()
+        && label.len() <= 63
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 fn has_loopback_host(headers: &HeaderMap) -> bool {
     headers
         .get(HOST)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<Authority>().ok())
         .is_some_and(|authority| matches!(authority.host(), "127.0.0.1" | "localhost"))
+}
+
+fn has_allowed_bridge_host(headers: &HeaderMap, allow_lan: bool) -> bool {
+    let Some(authority) = headers
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<Authority>().ok())
+    else {
+        return false;
+    };
+    let host = authority.host();
+    if matches!(host, "127.0.0.1" | "localhost") {
+        return true;
+    }
+    if !allow_lan {
+        return false;
+    }
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return ip.is_loopback() || is_private_lan_ip(ip);
+    }
+    is_single_label_mdns(&host.to_ascii_lowercase())
 }
 
 pub(super) fn local_headers(headers: &HeaderMap) -> bool {
@@ -218,6 +264,7 @@ pub(super) async fn local_only(request: Request, next: Next) -> Result<Response,
 
 pub(super) fn bridge_headers_allowed(
     headers: &HeaderMap,
+    allow_lan: bool,
 ) -> Result<Option<&'static str>, StatusCode> {
     if FORWARDING_HEADERS
         .iter()
@@ -225,7 +272,7 @@ pub(super) fn bridge_headers_allowed(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    if !has_loopback_host(headers) {
+    if !has_allowed_bridge_host(headers, allow_lan) {
         return Err(StatusCode::FORBIDDEN);
     }
     match headers.get(ORIGIN) {
@@ -253,18 +300,25 @@ pub(super) async fn authenticate_bridge(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let peer_is_local = request
+    let peer_allowed = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .is_some_and(|ConnectInfo(peer)| peer.ip().is_loopback());
-    if !peer_is_local {
+        .is_some_and(|ConnectInfo(peer)| {
+            peer.ip().is_loopback() || (auth.allow_lan && is_private_lan_ip(peer.ip()))
+        });
+    if !peer_allowed {
         return Err(StatusCode::FORBIDDEN);
     }
-    let allowed_origin = bridge_headers_allowed(request.headers())?;
+    let allowed_origin = bridge_headers_allowed(request.headers(), auth.allow_lan)?;
     if *request.method() == Method::OPTIONS {
         let Some(origin) = allowed_origin else {
             return Err(StatusCode::FORBIDDEN);
         };
+        let wants_pna = request
+            .headers()
+            .get("access-control-request-private-network")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.eq_ignore_ascii_case("true"));
         let mut response = Response::new(axum::body::Body::empty());
         *response.status_mut() = StatusCode::NO_CONTENT;
         let headers = response.headers_mut();
@@ -280,6 +334,12 @@ pub(super) async fn authenticate_bridge(
             ACCESS_CONTROL_ALLOW_HEADERS,
             HeaderValue::from_static("Authorization, Content-Type"),
         );
+        if wants_pna {
+            headers.insert(
+                HeaderName::from_static("access-control-allow-private-network"),
+                HeaderValue::from_static("true"),
+            );
+        }
         headers.insert(VARY, HeaderValue::from_static("Origin"));
         return Ok(response);
     }

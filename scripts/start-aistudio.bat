@@ -26,6 +26,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$runtimeDir = Join-Path $base '.runtime';" ^
   "$lastFile = Join-Path $runtimeDir 'last-aistudio-workspace.txt';" ^
   "$port = 3006;" ^
+  "$lan = $false;" ^
+  "function Get-LanIps {" ^
+  "  $ips = @();" ^
+  "  try { $ips += @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -match '^(10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|192\.168\.)' -and $_.PrefixOrigin -ne 'WellKnown' } | Select-Object -ExpandProperty IPAddress) }" ^
+  "  catch { foreach ($m in (ipconfig 2>$null | Select-String '(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})')) { $ip = $m.Matches[0].Groups[1].Value; if ($ip -match '^(10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|192\.168\.)') { $ips += $ip } } };" ^
+  "  return @($ips | Sort-Object -Unique)" ^
+  "};" ^
   "function Get-PortPids([int]$p) {" ^
   "  $ids = @();" ^
   "  try { $ids += @(Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction Stop | Select-Object -ExpandProperty OwningProcess) }" ^
@@ -55,16 +62,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  Write-Host '========================================================';" ^
   "  if ($busy -and $busy.Count -gt 0) { Write-Host ('[状态] 端口 ' + $port + ' 已被占用: ' + (Format-PortPids $busy)) -ForegroundColor Yellow }" ^
   "  else { Write-Host ('[状态] 端口 ' + $port + ' 空闲可用') -ForegroundColor Green };" ^
-  "  Write-Host '快捷命令: 输入 k / kill [端口] 一键杀端口 | 输入 p [端口] 改端口 | 输入 q 退出';" ^
+  "  if ($lan) {" ^
+  "    $lanIps = Get-LanIps;" ^
+  "    $lanHint = if ($lanIps.Count -gt 0) { ($lanIps | ForEach-Object { 'http://' + $_ + ':' + $port }) -join ' | ' } else { '未检测到局域网 IPv4，请用 ipconfig 查看' };" ^
+  "    Write-Host ('[网络] 局域网手机模式已开启 (--allow-lan) -> ' + $lanHint) -ForegroundColor Cyan" ^
+  "  } else {" ^
+  "    Write-Host '[网络] 仅本机 127.0.0.1（输入 l 可开启局域网手机连接）' -ForegroundColor Gray" ^
+  "  };" ^
+  "  Write-Host '快捷命令: l 开关局域网(手机连接) | k [端口] 杀端口 | p [端口] 改端口 | q 退出';" ^
   "  Write-Host '';" ^
   "  if ($lastWs) {" ^
   "    Write-Host ('上次使用的项目目录: ' + $lastWs);" ^
-  "    $raw = Read-Host '直接回车复用，粘贴/拖入新目录，或输入 k 杀端口';" ^
+  "    $raw = Read-Host '直接回车复用，粘贴/拖入新目录，或输入 l / k';" ^
   "  } else {" ^
-  "    $raw = Read-Host '请粘贴/拖入目标项目目录后回车，或输入 k 杀端口';" ^
+  "    $raw = Read-Host '请粘贴/拖入目标项目目录后回车，或输入 l / k';" ^
   "  };" ^
   "  $cmd = $raw.Trim();" ^
   "  if ($cmd -match '^(?i)(q|quit|exit)$') { exit 0 };" ^
+  "  if ($cmd -match '^(?i)(l|lan)$') { $lan = -not $lan; if ($lan) { Write-Host '[网络] 已开启局域网手机模式（仅放行局域网私网 IP，仍强校验 secret.key）' -ForegroundColor Cyan } else { Write-Host '[网络] 已切回仅本机 127.0.0.1 模式' -ForegroundColor Green }; continue };" ^
   "  if ($cmd -match '^(?i)(k|kill)(?:\s+(\d+))?$') { $tp = if ($Matches[2]) { [int]$Matches[2] } else { $port }; Stop-Port $tp | Out-Null; continue };" ^
   "  if ($cmd -match '^(?i)(p|port)\s+(\d+)$') { $np = [int]$Matches[2]; if ($np -ge 1024 -and $np -le 65535) { $port = $np; Write-Host ('[端口] 已切换端口为 ' + $port) -ForegroundColor Cyan } else { Write-Host '[错误] 端口需在 1024-65535 之间' -ForegroundColor Red }; continue };" ^
   "  $ws = if ($cmd) { $cmd } else { $lastWs };" ^
@@ -81,13 +96,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  };" ^
   "  New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null;" ^
   "  Set-Content -LiteralPath $lastFile -Value $ws -Encoding UTF8;" ^
+  "  $exeArgs = @('--root', $ws, '--port', [string]$port);" ^
+  "  if ($lan) { $exeArgs += '--allow-lan' };" ^
   "  Write-Host '';" ^
-  "  Write-Host ('正在启动本地网关: http://127.0.0.1:' + $port) -ForegroundColor Green;" ^
+  "  Write-Host ('正在启动网关: http://127.0.0.1:' + $port) -ForegroundColor Green;" ^
+  "  if ($lan) {" ^
+  "    $lanIps = Get-LanIps;" ^
+  "    if ($lanIps.Count -gt 0) { Write-Host ('手机同 Wi-Fi 连接地址: ' + (($lanIps | ForEach-Object { 'http://' + $_ + ':' + $port }) -join '  或  ')) -ForegroundColor Cyan };" ^
+  "    Write-Host '首次开启局域网模式若弹出 Windows 防火墙，请勾选「专用网络」并允许访问。' -ForegroundColor Yellow" ^
+  "  };" ^
   "  Write-Host ('工作区目录: ' + $ws);" ^
-  "  Write-Host '同目录下会自动生成 secret.key，用记事本打开复制 43 位密码贴到 AI Studio 右下角面板即可。';" ^
+  "  Write-Host '同目录下会自动生成 secret.key，用记事本打开复制 43 位密码贴到 AI Studio 面板即可。';" ^
   "  Write-Host '使用期间请保持此窗口不要关闭；按 Ctrl+C 可安全停止。';" ^
   "  Write-Host '';" ^
-  "  & (Join-Path $base 'gemlatch.exe') --root $ws --port $port;" ^
+  "  & (Join-Path $base 'gemlatch.exe') @exeArgs;" ^
   "  $rc = $LASTEXITCODE;" ^
   "  Write-Host '';" ^
   "  Write-Host ('[已停止] 网关已退出（退出码 ' + $rc + '）。') -ForegroundColor Cyan;" ^

@@ -26,6 +26,9 @@ pub(super) struct Cli {
     pub(super) host: String,
     #[arg(long, default_value_t = 3006)]
     pub(super) port: u16,
+    /// Opt into authenticated /bridge/* access from private RFC1918 LAN IPs (e.g. mobile devices on the same Wi-Fi). Off by default.
+    #[arg(long)]
+    pub(super) allow_lan: bool,
     /// Defaults to allowlist.toml alongside the executable, not in the workspace.
     #[arg(long)]
     pub(super) allowlist: Option<PathBuf>,
