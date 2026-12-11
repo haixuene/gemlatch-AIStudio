@@ -11,7 +11,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, uri::Authority};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use subtle::ConstantTimeEq;
 use tempfile::NamedTempFile;
@@ -258,6 +258,18 @@ pub(super) fn local_headers(headers: &HeaderMap) -> bool {
     has_loopback_host(headers)
 }
 
+fn bridge_forbidden(reason: &'static str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        axum::Json(serde_json::json!({
+            "ok": false,
+            "error": "forbidden",
+            "reason": reason,
+        })),
+    )
+        .into_response()
+}
+
 pub(super) async fn local_only(request: Request, next: Next) -> Result<Response, StatusCode> {
     let peer_is_local = request
         .extensions()
@@ -269,23 +281,33 @@ pub(super) async fn local_only(request: Request, next: Next) -> Result<Response,
     Ok(next.run(request).await)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BridgeHeaderError {
+    ForwardingHeader,
+    HostNotAllowed,
+    InvalidOrigin,
+    OriginNotAllowed,
+}
+
 pub(super) fn bridge_headers_allowed(
     headers: &HeaderMap,
     allow_lan: bool,
-) -> Result<Option<&'static str>, StatusCode> {
+) -> Result<Option<&'static str>, BridgeHeaderError> {
     if FORWARDING_HEADERS
         .iter()
         .any(|name| headers.contains_key(*name))
     {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(BridgeHeaderError::ForwardingHeader);
     }
     if !has_allowed_bridge_host(headers, allow_lan) {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(BridgeHeaderError::HostNotAllowed);
     }
     match headers.get(ORIGIN) {
         None => Ok(None),
         Some(value) => {
-            let origin = value.to_str().map_err(|_| StatusCode::FORBIDDEN)?;
+            let origin = value
+                .to_str()
+                .map_err(|_| BridgeHeaderError::InvalidOrigin)?;
             let allowed = BRIDGE_ALLOWED_ORIGINS
                 .iter()
                 .copied()
@@ -293,7 +315,7 @@ pub(super) fn bridge_headers_allowed(
             match allowed {
                 Some(origin) => Ok(Some(origin)),
                 None if allow_lan && origin == "null" => Ok(Some("null")),
-                None => Err(StatusCode::FORBIDDEN),
+                None => Err(BridgeHeaderError::OriginNotAllowed),
             }
         }
     }
@@ -309,7 +331,7 @@ pub(super) async fn authenticate_bridge(
     State(auth): State<McpAuthState>,
     request: Request,
     next: Next,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, Response> {
     let peer_allowed = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -317,12 +339,21 @@ pub(super) async fn authenticate_bridge(
             peer.ip().is_loopback() || (auth.allow_lan && is_private_lan_ip(peer.ip()))
         });
     if !peer_allowed {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(bridge_forbidden("peer_not_allowed"));
     }
-    let allowed_origin = bridge_headers_allowed(request.headers(), auth.allow_lan)?;
+    let allowed_origin =
+        bridge_headers_allowed(request.headers(), auth.allow_lan).map_err(|error| {
+            let reason = match error {
+                BridgeHeaderError::ForwardingHeader => "forwarding_header_not_allowed",
+                BridgeHeaderError::HostNotAllowed => "host_not_allowed",
+                BridgeHeaderError::InvalidOrigin => "invalid_origin",
+                BridgeHeaderError::OriginNotAllowed => "origin_not_allowed",
+            };
+            bridge_forbidden(reason)
+        })?;
     if *request.method() == Method::OPTIONS {
         let Some(origin) = allowed_origin else {
-            return Err(StatusCode::FORBIDDEN);
+            return Err(bridge_forbidden("preflight_origin_required"));
         };
         let wants_pna = request
             .headers()
@@ -356,9 +387,11 @@ pub(super) async fn authenticate_bridge(
     let authorized =
         extract_bearer_token(request.headers()).is_some_and(|token| auth.key.matches(token));
     if !authorized {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err(StatusCode::UNAUTHORIZED.into_response());
     }
-    let request = enforce_body_limit(auth.max_body_bytes, request).await?;
+    let request = enforce_body_limit(auth.max_body_bytes, request)
+        .await
+        .map_err(IntoResponse::into_response)?;
     let mut response = next.run(request).await;
     if let Some(origin) = allowed_origin {
         let headers = response.headers_mut();

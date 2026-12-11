@@ -20,10 +20,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Live Google AI Studio `Tools -> Function calling` card detection (`v0.2.2`–`v0.2.4`): Send-button-anchored scanning, Shadow DOM & deep ancestor traversal, Material Symbol ligature handling (`functionworkspace_snapshotdownload`), tightened generating-state check, and automatic turn-counter reset.
 - Prevented Chinese panel action buttons from wrapping mid-word and fixed escaped Windows path display on the local preview page.
 
-## [0.6.5] - 2026-12-11
+## [0.6.6] - 2026-12-11
 
 ### Fixed
 - Accept opaque `Origin: null` from iOS userscript-manager requests when the authenticated LAN bridge is enabled; other unapproved origins remain blocked.
+- Include a safe bridge-policy reason code in 403 responses and display it in the userscript, without logging or returning request headers, client addresses, or credentials.
+
+## [0.6.5] - 2026-12-11
 
 ## [0.6.4] - 2026-12-11
 

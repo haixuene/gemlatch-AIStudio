@@ -430,7 +430,8 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
     )
     .await;
     assert!(
-        forwarded.starts_with("HTTP/1.1 403"),
+        forwarded.starts_with("HTTP/1.1 403")
+            && forwarded.contains("\"reason\":\"forwarding_header_not_allowed\""),
         "forwarded: {forwarded}"
     );
 
@@ -442,7 +443,8 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
     )
     .await;
     assert!(
-        evil_origin.starts_with("HTTP/1.1 403"),
+        evil_origin.starts_with("HTTP/1.1 403")
+            && evil_origin.contains("\"reason\":\"origin_not_allowed\""),
         "evil_origin: {evil_origin}"
     );
 

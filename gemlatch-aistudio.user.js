@@ -227,7 +227,7 @@
       errConnectFirst: '请先点击「连接并同步」加载本地工具列表',
       errSecretEmpty: '密钥为空（请粘贴本地 GemLatch 生成的 secret.key）',
       errUnauthorized: '鉴权失败 (401)：请检查 secret.key 是否正确',
-      errForbidden: '请求被本地安全策略拦截 (403)',
+      errForbidden: '请求被网关安全策略拒绝 (403)',
     },
     en: {
       langSwitchBtn: '中文',
@@ -318,7 +318,7 @@
       errConnectFirst: 'Connect to GemLatch first to load tools',
       errSecretEmpty: 'Secret key is empty (paste secret.key from GemLatch)',
       errUnauthorized: 'Unauthorized (401): check secret.key',
-      errForbidden: 'Forbidden (403): local bridge policy rejected the request',
+      errForbidden: 'Gateway security policy rejected the request (403)',
     },
   };
 
@@ -2286,7 +2286,9 @@
         throw new Error(t('errUnauthorized'));
       }
       if (resp.status === 403) {
-        throw new Error(t('errForbidden'));
+        const reason =
+          resp.json && typeof resp.json.reason === 'string' ? ` (${resp.json.reason})` : '';
+        throw new Error(`${t('errForbidden')}${reason}`);
       }
       if (resp.status >= 400) {
         const msg =
