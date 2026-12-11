@@ -12,7 +12,8 @@
 
 1. 打开本仓库顶部的 **Actions** → 左侧点 **Build Windows Bundle (AI Studio)** → 点最新一条绿勾记录。
 2. 滑到页面最底部的 **Artifacts**，下载 **`gemlatch-aistudio-windows-x64`** 并解压到一个文件夹（里面已经有编译好的 `gemlatch.exe` 和油猴脚本 `gemlatch-aistudio.user.js`）。
-（卡了，这应该只有我自己能看见，真实的在这 https://github.com/haixuene/gemlatch-AIStudio/releases/tag/v0.6.3 ）
+  
+   （卡了，这应该只有我自己能看见，真实的在这 https://github.com/haixuene/gemlatch-AIStudio/releases/tag/v0.6.3 ）
 
 ### 第 2 步：在浏览器装油猴脚本（⚠️ 直接复制粘贴，别点「导入」）
 
