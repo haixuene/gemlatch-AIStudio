@@ -56,10 +56,10 @@
 - **模型弹出了 `fx ...` 卡片但没自动填？** → 先确认面板顶部显示 `Connected`，然后点面板里绿色的 **`Run Card Now`** 手动触发；如果还是没反应，展开面板底部的 **DOM Diagnostics** 点 **`Copy DOM Debug`** 提 Issue 即可。
 - **想换另一个文件夹给 AI 看？** → 不用重启黑框，直接在面板里把新路径填进 `Switch` 旁边输入框点切换即可。
 - **想在手机上用 AI Studio 连电脑本地文件？**
-  1. 在电脑端启动 `start-aistudio.bat`，输入 `l` 开启**局域网手机模式**（或命令行运行 `.\gemlatch.exe --root "D:\你的文件夹" --port 3006 --allow-lan`），终端会显示局域网地址；首次若弹出 Windows 防火墙，请只允许「专用网络」。
-  2. 手机连同一个 Wi-Fi，在支持用户脚本的浏览器（如 iOS Safari + **Stay / Userscripts** 或 Android **Edge / Kiwi / Via + Tampermonkey**）安装最新版 `gemlatch-aistudio.user.js`（`v0.2.6`），打开 AI Studio。
-  3. 手机端按钮默认悬浮在底部导航栏上方且可上下拖拽，点击后以底部抽屉完整展开；把网关地址改成启动器显示的电脑局域网地址（如 `http://192.168.x.x:<实际端口>`），贴入 `secret.key` 点连接即可。
-  > 局域网模式会开放经过密钥认证的桥接接口给可信局域网设备。HTTP 流量未加密；不要在公共 Wi-Fi 使用，也不要将端口转发到公网。
+  1. 电脑端使用 **v0.6.7 或更新版本**的网关：从 [Releases](https://github.com/haixuene/gemlatch-AIStudio/releases/latest) 下载并解压 Windows 包，启动 `start-aistudio.bat` 后输入 `l` 开启**局域网手机模式**。也可在命令行运行 `.\gemlatch.exe --root "D:\你的文件夹" --port 3006 --allow-lan`。终端会显示手机连接地址；首次若弹出 Windows 防火墙，请只允许「专用网络」。
+  2. 手机连同一个 Wi-Fi，在支持用户脚本的浏览器（如 iOS Safari + **Stay / Userscripts** 或 Android **Edge / Kiwi / Via + Tampermonkey**）安装随发行包提供的最新版 `gemlatch-aistudio.user.js`，然后打开 AI Studio。
+  3. 手机端按钮默认悬浮在底部导航栏上方且可上下拖拽；点击后以底部抽屉完整展开。将网关地址设为启动器显示的局域网地址（如 `http://192.168.x.x:<实际端口>`），贴入 `secret.key` 并连接。
+  > iOS 用户脚本管理器可能使用不同的 `Origin`。v0.6.7 起，LAN 桥接会兼容这些来源标识；连接仍要求有效的 `secret.key`，并限制在私有局域网客户端与允许的 `Host`。LAN 模式会向手机开放经密钥认证的桥接工具接口。HTTP 流量未加密；只在可信 Wi-Fi 使用，不要在公共网络开启或将端口转发到公网。
 
 ---
 
@@ -154,7 +154,7 @@ npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制�
 所有 `/bridge/*` 端点均经过 `authenticate_bridge` 中间件强制校验：
 1. **默认仅限本机回环（可选 `--allow-lan`）**：默认只绑定 `127.0.0.1` 并拒绝非回环连接；显式传入 `--allow-lan` 后仅 `/bridge/*` 放行局域网 RFC1918 IPv4（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`），公网与链路本地地址（`169.254.0.0/16`）仍一律拒绝；MCP 端点及 `/health`、`/local/*`、`/abort` 始终仅限本机回环；
 2. **禁止反向代理转发头**：拒绝携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 的请求；
-3. **`Host` 校验与按模式处理 `Origin`**：`Host` 默认必须为 `127.0.0.1` 或 `localhost`（开启 `--allow-lan` 时额外允许私网 IP 与单段 `<name>.local`）；非 LAN 模式下 `Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`。LAN 模式会为通过私网来源、Host 和 Bearer 密钥校验的桥接请求回显其 `Origin`，以兼容 iOS 用户脚本管理器的不同来源标识；密钥仍是必需认证，其他管理接口仍仅限回环；
+3. **`Host` 校验与按模式处理 `Origin`**：`Host` 默认必须为 `127.0.0.1` 或 `localhost`（开启 `--allow-lan` 时额外允许私网 IP 与单段 `<name>.local`）；非 LAN 模式下 `Origin` 仅允许缺失（`GM_xmlhttpRequest` / CLI）或精确匹配 `https://aistudio.google.com`。LAN 模式下，桥接会在校验来源为私有局域网客户端且 `Host` 合法后回显请求的 `Origin`，以兼容 iOS 用户脚本管理器并支持浏览器跨源请求；每个非预检请求仍必须通过 Bearer 密钥认证，转发头仍会拒绝，其他管理接口仍仅限回环；
 4. **常量时间 Bearer 鉴权**：使用 `subtle::ConstantTimeEq` 校验 `Authorization: Bearer <secret.key>`；
 5. **全链路工具防护**：`/bridge/tools/call` 直接复用 `McpServer::guarded_call`，不绕过任何沙箱、脱敏、写围栏或超时限制。
 
