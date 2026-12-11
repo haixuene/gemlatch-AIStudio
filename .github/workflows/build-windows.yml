@@ -30,14 +30,28 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release
+        shell: bash
+        run: |
+          if [ -f Cargo.lock ]; then
+            cargo build --release --locked
+          else
+            cargo build --release
+          fi
 
       - name: Run bridge integration test
-        run: cargo test --bin gemlatch bridge_endpoints_enforce_auth_origin_and_execute_tools
+        shell: bash
+        run: |
+          if [ -f Cargo.lock ]; then
+            cargo test --locked --bin gemlatch bridge_endpoints_enforce_auth_origin_and_execute_tools
+          else
+            cargo test --bin gemlatch bridge_endpoints_enforce_auth_origin_and_execute_tools
+          fi
 
       - name: Run AI Studio userscript checks & tests
+        shell: bash
         run: |
           node --check gemlatch-aistudio.user.js
+          node --check scripts/preview-server.mjs
           node tests/aistudio_bridge_test.js
 
       - name: Assemble ready-to-run Windows folder

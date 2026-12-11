@@ -33,7 +33,14 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test --locked
+        shell: bash
+        run: |
+          if [ -f Cargo.lock ]; then
+            cargo test --locked
+          else
+            echo "::warning::Cargo.lock is not committed yet; running cargo test without --locked. Run 'cargo generate-lockfile' and commit Cargo.lock for reproducible builds."
+            cargo test
+          fi
 
   lint:
     name: fmt & clippy
@@ -61,8 +68,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Run userscript syntax & unit tests
+      - name: Run userscript syntax, safety & unit tests
+        shell: bash
         run: |
+          set -euo pipefail
           node --check gemlatch-aistudio.user.js
           node --check scripts/preview-server.mjs
+          node --check tests/aistudio_bridge_test.js
           node tests/aistudio_bridge_test.js
+          if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|\beval\b|new Function' gemlatch-aistudio.user.js; then
+            echo "::error::Forbidden unsafe DOM/eval API detected in gemlatch-aistudio.user.js"
+            exit 1
+          fi
+          if [ -f secret.key ]; then
+            echo "::error::secret.key must never be committed to the repository"
+            exit 1
+          fi

@@ -12,6 +12,29 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  verify:
+    name: verify userscript & repository safety
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run userscript syntax, safety & unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check gemlatch-aistudio.user.js
+          node --check scripts/preview-server.mjs
+          node --check tests/aistudio_bridge_test.js
+          node tests/aistudio_bridge_test.js
+          if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|\beval\b|new Function' gemlatch-aistudio.user.js; then
+            echo "::error::Forbidden unsafe DOM/eval API detected in gemlatch-aistudio.user.js"
+            exit 1
+          fi
+          if [ -f secret.key ]; then
+            echo "::error::secret.key must never be committed to the repository"
+            exit 1
+          fi
+
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -53,10 +76,16 @@ jobs:
       - name: Build release binary
         shell: bash
         run: |
-          if [ -n "${{ matrix.target }}" ]; then
-            cargo build --release --locked --target "${{ matrix.target }}"
+          LOCK_FLAG=""
+          if [ -f Cargo.lock ]; then
+            LOCK_FLAG="--locked"
           else
-            cargo build --release --locked
+            echo "::warning::Cargo.lock is not committed yet; building release without --locked. Commit Cargo.lock for reproducible releases."
+          fi
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release ${LOCK_FLAG} --target "${{ matrix.target }}"
+          else
+            cargo build --release ${LOCK_FLAG}
           fi
 
       - name: Verify the Linux binary is statically linked
@@ -82,7 +111,7 @@ jobs:
 
   publish:
     name: publish GitHub Release
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -157,6 +186,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          generate_release_notes: true
           files: |
             out/*.zip
             out/*.tar.gz

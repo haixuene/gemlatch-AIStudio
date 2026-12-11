@@ -127,10 +127,20 @@ cargo build --release
 #   --enable-delegate    启用 TaskBus 委派轮询（/bridge/tasks）
 
 # 3. 运行测试与本地油猴复制/调试网页
-cargo test --locked
+cargo test      # 提交 Cargo.lock 后可使用 cargo test --locked 复现构建
+npm run lint    # 校验油猴脚本与辅助脚本语法
 npm run build   # 等价于 node --check + node tests/aistudio_bridge_test.js
 npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制脚本源码与协议自测）
 ```
+
+### 支持矩阵（平台 / 浏览器 / 工具链）
+
+| 维度 | 当前支持范围 |
+| --- | --- |
+| **发布二进制（Release）** | Windows `x86_64`（`.zip`）、Linux `x86_64` musl 静态二进制（`.tar.gz`）、macOS Apple Silicon `aarch64`（`.tar.gz`） |
+| **浏览器与脚本管理器** | Chrome / Edge / Brave + Tampermonkey 5.x（打开 `https://aistudio.google.com`） |
+| **Rust 工具链** | Stable Rust `1.96+`（Edition 2024，仓库内附 `rust-toolchain.toml`） |
+| **Node.js（可选）** | Node.js `20+`（零第三方依赖，仅用于脚本语法检查、单测与本地预览页） |
 
 ### `/bridge/*` 本地 HTTP 接口与安全模型
 
@@ -154,10 +164,16 @@ npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制�
 ### 卡片识别机制与 DOM 适配
 
 - **三段式无侵入探测**：`gemlatch-aistudio.user.js` 优先从页面可见的 `Send` / `Submit` 按钮出发，跨 Shadow DOM 向上回溯至 `mat-expansion-panel` / `ms-function-call-chunk` 卡片节点，自动兼容 Angular Material 图标连字（如 `functionworkspace_snapshotdownload` 无空格拼接）、裸 `<input>`、`textarea` 与 `contenteditable` 编辑器。
-- **在线诊断与热覆盖**：当 Google 更新 AI Studio 前端 DOM 时，可在面板底部展开 **DOM Diagnostics & Selector Overrides**：
-  - 点击 **Probe DOM** 查看当前生成态、按钮数与卡片匹配数；
-  - 点击 **Copy DOM Debug** 导出**已脱敏的结构快照**（不含 `secret.key` 与正文内容）；
+- **在线诊断与热覆盖**：当 Google 更新 AI Studio 前端 DOM 时，可在面板底部展开 **DOM 诊断与选择器覆盖**（`DOM Diagnostics & Selector Overrides`）：
+  - 点击 **检测页面元素**（`Probe DOM`）查看当前生成态、按钮数与卡片匹配数；
+  - 点击 **复制脱敏诊断 JSON**（`Copy DOM Debug`）导出**已脱敏的结构快照**（不含 `secret.key` 与正文内容）；
   - 通过 JSON 选择器覆盖实时修正，或切换为 **Auto / Text Protocol Only (`<<<GL_CALL_{nonce}>>>`)** 兜底协议。
+
+### 安全、贡献与变更记录
+
+- 安全模型与漏洞上报：[SECURITY.md](SECURITY.md)
+- 贡献指南与发版清单：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ### License
 
