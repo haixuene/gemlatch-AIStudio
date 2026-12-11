@@ -137,10 +137,10 @@ npm run dev     # 启动本地预览页 http://127.0.0.1:3000（含一键复制�
 
 | 维度 | 当前支持范围 |
 | --- | --- |
-| **发布二进制（Release）** | Windows `x86_64`（`.zip`）、Linux `x86_64` musl 静态二进制（`.tar.gz`）、macOS Apple Silicon `aarch64`（`.tar.gz`） |
+| **发布二进制（Release）** | Windows `x86_64`（`.zip`）、Linux `x86_64` musl 静态二进制（`.tar.gz`） |
 | **浏览器与脚本管理器** | Chrome / Edge / Brave + Tampermonkey 5.x（打开 `https://aistudio.google.com`） |
 | **Rust 工具链** | Stable Rust `1.96+`（Edition 2024，仓库内附 `rust-toolchain.toml`） |
-| **Node.js（可选）** | Node.js `20+`（零第三方依赖，仅用于脚本语法检查、单测与本地预览页） |
+| **Node.js（可选）** | Node.js `22+`（零第三方依赖，仅用于脚本语法检查、单测与本地预览页） |
 
 ### `/bridge/*` 本地 HTTP 接口与安全模型
 

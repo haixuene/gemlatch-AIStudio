@@ -135,7 +135,10 @@ async fn enforce_body_limit(
     max_body_bytes: usize,
     request: Request,
 ) -> Result<Request, StatusCode> {
-    if matches!(*request.method(), Method::POST | Method::PUT | Method::PATCH) {
+    if matches!(
+        *request.method(),
+        Method::POST | Method::PUT | Method::PATCH
+    ) {
         if let Some(content_length) = request
             .headers()
             .get(CONTENT_LENGTH)
@@ -213,7 +216,9 @@ pub(super) async fn local_only(request: Request, next: Next) -> Result<Response,
     Ok(next.run(request).await)
 }
 
-pub(super) fn bridge_headers_allowed(headers: &HeaderMap) -> Result<Option<&'static str>, StatusCode> {
+pub(super) fn bridge_headers_allowed(
+    headers: &HeaderMap,
+) -> Result<Option<&'static str>, StatusCode> {
     if FORWARDING_HEADERS
         .iter()
         .any(|name| headers.contains_key(*name))
@@ -240,11 +245,7 @@ pub(super) fn bridge_headers_allowed(headers: &HeaderMap) -> Result<Option<&'sta
 fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let token = value.strip_prefix("Bearer ")?.trim();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
+    if token.is_empty() { None } else { Some(token) }
 }
 
 pub(super) async fn authenticate_bridge(
@@ -267,7 +268,10 @@ pub(super) async fn authenticate_bridge(
         let mut response = Response::new(axum::body::Body::empty());
         *response.status_mut() = StatusCode::NO_CONTENT;
         let headers = response.headers_mut();
-        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static(origin));
+        headers.insert(
+            ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static(origin),
+        );
         headers.insert(
             ACCESS_CONTROL_ALLOW_METHODS,
             HeaderValue::from_static("GET, POST, OPTIONS"),
@@ -279,8 +283,8 @@ pub(super) async fn authenticate_bridge(
         headers.insert(VARY, HeaderValue::from_static("Origin"));
         return Ok(response);
     }
-    let authorized = extract_bearer_token(request.headers())
-        .is_some_and(|token| auth.key.matches(token));
+    let authorized =
+        extract_bearer_token(request.headers()).is_some_and(|token| auth.key.matches(token));
     if !authorized {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -288,7 +292,10 @@ pub(super) async fn authenticate_bridge(
     let mut response = next.run(request).await;
     if let Some(origin) = allowed_origin {
         let headers = response.headers_mut();
-        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static(origin));
+        headers.insert(
+            ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static(origin),
+        );
         headers.insert(VARY, HeaderValue::from_static("Origin"));
     }
     Ok(response)

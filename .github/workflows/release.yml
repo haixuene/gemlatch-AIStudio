@@ -49,10 +49,6 @@ jobs:
             artifact: gemlatch-linux-x86_64
             binary: target/x86_64-unknown-linux-musl/release/gemlatch
             target: x86_64-unknown-linux-musl
-          - os: macos-latest
-            artifact: gemlatch-macos-aarch64
-            binary: target/aarch64-apple-darwin/release/gemlatch
-            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v7
 
@@ -65,10 +61,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
           rustup target add x86_64-unknown-linux-musl
-
-      - name: Install the Apple Silicon target (macOS only)
-        if: matrix.target == 'aarch64-apple-darwin'
-        run: rustup target add aarch64-apple-darwin
 
       - name: Cache cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
@@ -156,18 +148,7 @@ jobs:
           cp README.md LICENSE NOTICE "build/${LINUX_DIR}/"
           ( cd build && tar -czf "../out/${LINUX_DIR}.tar.gz" "${LINUX_DIR}" )
 
-          # ---- macOS (unpack-and-run) ----
-          MAC_DIR="gemlatch-${TAG}-macos-aarch64"
-          mkdir -p "build/${MAC_DIR}/docs"
-          cp dist/gemlatch-macos-aarch64 "build/${MAC_DIR}/gemlatch"
-          chmod +x "build/${MAC_DIR}/gemlatch"
-          cp gemlatch-aistudio.user.js "build/${MAC_DIR}/gemlatch-aistudio.user.js"
-          cp allowlist.toml "build/${MAC_DIR}/allowlist.toml"
-          cp docs/aistudio-userscript.md "build/${MAC_DIR}/docs/aistudio-userscript.md"
-          cp README.md LICENSE NOTICE "build/${MAC_DIR}/"
-          ( cd build && tar -czf "../out/${MAC_DIR}.tar.gz" "${MAC_DIR}" )
-
-          # ---- Checksums for the three archives ----
+          # ---- Checksums for the x86_64 Windows and Linux archives ----
           ( cd out && sha256sum *.zip *.tar.gz > SHA256SUMS.txt )
 
           echo "===== Release contents ====="

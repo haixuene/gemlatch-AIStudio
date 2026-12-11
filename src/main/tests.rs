@@ -398,7 +398,9 @@ async fn bridge_endpoints_enforce_auth_origin_and_execute_tools() {
     // 1. Missing or wrong Bearer token -> 401
     let no_auth = send_raw_http(
         addr,
-        &format!("GET /bridge/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+        &format!(
+            "GET /bridge/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        ),
     )
     .await;
     assert!(no_auth.starts_with("HTTP/1.1 401"), "no_auth: {no_auth}");

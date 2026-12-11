@@ -1,0 +1,27 @@
+# OPT-IN writable presets — NOT loaded by default.
+#
+# The shipped allowlist.toml cannot mutate tracked files: cargo_check and
+# git_readonly are read_only = true, and cargo_test may only run tests.
+#
+# Copy these sections into your own allowlist.toml only if you need commands
+# such as cargo run or local Git mutations. These presets are not snapshotted
+# and cannot be rolled back by rollback_last.
+#
+# Keep this file outside the workspace passed to --root.
+
+max_timeout_ms = 18000
+max_response_bytes = 98304
+
+[presets.cargo_any]
+read_only = false
+program = "cargo"
+default_args = ["check", "--message-format=short"]
+allow_extra_args = true
+allowed_subcommands = ["build", "check", "clippy", "fmt", "run", "test"]
+
+[presets.git_any]
+read_only = false
+program = "git"
+default_args = ["status", "--short"]
+allow_extra_args = true
+allowed_subcommands = ["status", "diff", "log", "show", "branch", "add", "commit", "switch", "checkout", "restore", "stash", "merge", "rebase", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "tag"]

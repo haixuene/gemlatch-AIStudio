@@ -16,7 +16,7 @@ GemLatch is designed as a **local-only** bridge between Google AI Studio (`https
 - **Loopback-only binding**: Binds to `127.0.0.1` only, rejects non-loopback `Host` headers and proxy forwarding headers (`X-Forwarded-*`, `Forwarded`, `CF-Connecting-IP`).
 - **Strict Origin allowlist**: `/bridge/*` endpoints only accept requests from `https://aistudio.google.com`.
 - **Constant-time Bearer auth**: Uses a 256-bit random `secret.key` (43-char URL-safe base64) generated locally and excluded from Git.
-- **Safe by default**: Command execution (`--allow-exec`) and delegation (`--enable-delegate`) are disabled unless explicitly opted in.
+- **Safe by default**: Shell execution (`--enable-shell-exec`) and delegation (`--enable-delegate`) are disabled unless explicitly opted in.
 - **Workspace sandboxing**: Paths are canonicalized inside `--root`, protected control files cannot be read/modified, and write/exec actions trigger human approval in the userscript by default.
 - **No unsafe DOM execution**: `gemlatch-aistudio.user.js` avoids `innerHTML`, `outerHTML`, `insertAdjacentHTML`, and `eval`.
 

@@ -8,7 +8,7 @@ Thanks for your interest in contributing! This repository contains two tightly p
 ## Prerequisites
 
 - **Rust**: Stable toolchain (`rust-version = "1.96"`, edition 2024; `rust-toolchain.toml` installs `rustfmt` and `clippy`)
-- **Node.js**: `>= 20` (zero npm dependencies required for userscript linting, tests, and preview server)
+- **Node.js**: `>= 22` (zero npm dependencies required for userscript linting, tests, and preview server)
 - **Browser**: Chrome / Edge / Brave with Tampermonkey for live AI Studio testing
 
 ## Local Verification Commands

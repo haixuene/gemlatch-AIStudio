@@ -201,15 +201,14 @@ fn sanitize_schema_node(node: &Value, root: &Value, depth: usize) -> Value {
     if let Some(desc) = obj.get("description").and_then(Value::as_str)
         && !desc.trim().is_empty()
     {
-        out.insert("description".to_owned(), Value::String(desc.trim().to_owned()));
+        out.insert(
+            "description".to_owned(),
+            Value::String(desc.trim().to_owned()),
+        );
     }
 
     if let Some(enum_arr) = obj.get("enum").and_then(Value::as_array) {
-        let filtered: Vec<Value> = enum_arr
-            .iter()
-            .filter(|v| !v.is_null())
-            .cloned()
-            .collect();
+        let filtered: Vec<Value> = enum_arr.iter().filter(|v| !v.is_null()).cloned().collect();
         if !filtered.is_empty() {
             out.insert("enum".to_owned(), Value::Array(filtered));
         }

@@ -25,4 +25,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Local Rust MCP & HTTP Bridge Gateway (`gemlatch`) with `/bridge/health`, `/bridge/tools`, `/bridge/tools/declarations`, `/bridge/tools/call`, `/bridge/workspace`, `/bridge/tasks`, and `/bridge/abort`.
 - Security hardening: loopback-only binding, forwarding-header rejection, `Origin` enforcement, constant-time 256-bit Bearer `secret.key`, sandboxed workspace access, redaction, snapshots, and cancellation.
-- Cross-platform GitHub Release pipeline for Windows (`x86_64`), Linux (`x86_64-musl` static), and macOS (`aarch64`) with `SHA256SUMS.txt` and build provenance attestation.
+- GitHub Release pipeline for Windows (`x86_64`) and Linux (`x86_64-musl` static) with `SHA256SUMS.txt` and build provenance attestation.
