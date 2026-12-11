@@ -65,7 +65,7 @@ Google AI Studio 页面（官方 Tools -> Function calling 原生卡片）
 
 ## 本地桥接接口一览
 
-所有 `/bridge/*` 接口默认强制要求本机回环连接（显式开启 `--allow-lan` 后仅额外放行私有局域网客户端，公网与链路本地 IP 一律拒绝；MCP 端点及 `/health`、`/local/*`、`/abort` 始终仅限本机回环）、禁止代理转发头、校验 `Host` 与 `Origin` 白名单（允许无 Origin 或精确 `https://aistudio.google.com`；局域网模式额外接受 iOS 用户脚本管理器可能使用的 opaque `Origin: null`），并使用常量时间校验 `Authorization: Bearer <secret.key>`：
+所有 `/bridge/*` 接口默认强制要求本机回环连接（显式开启 `--allow-lan` 后仅额外放行私有局域网客户端，公网与链路本地 IP 一律拒绝；MCP 端点及 `/health`、`/local/*`、`/abort` 始终仅限本机回环）、禁止代理转发头并校验 `Host`。非 LAN 模式仅允许无 Origin 或精确 `https://aistudio.google.com`；LAN 模式会回显通过私网来源与 Host 校验的请求 Origin，以兼容 iOS 用户脚本管理器，同时仍强制要求常量时间校验 `Authorization: Bearer <secret.key>`：
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |

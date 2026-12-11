@@ -292,7 +292,7 @@ pub(super) enum BridgeHeaderError {
 pub(super) fn bridge_headers_allowed(
     headers: &HeaderMap,
     allow_lan: bool,
-) -> Result<Option<&'static str>, BridgeHeaderError> {
+) -> Result<Option<HeaderValue>, BridgeHeaderError> {
     if FORWARDING_HEADERS
         .iter()
         .any(|name| headers.contains_key(*name))
@@ -310,12 +310,11 @@ pub(super) fn bridge_headers_allowed(
                 .map_err(|_| BridgeHeaderError::InvalidOrigin)?;
             let allowed = BRIDGE_ALLOWED_ORIGINS
                 .iter()
-                .copied()
-                .find(|allowed| *allowed == origin);
-            match allowed {
-                Some(origin) => Ok(Some(origin)),
-                None if allow_lan && origin == "null" => Ok(Some("null")),
-                None => Err(BridgeHeaderError::OriginNotAllowed),
+                .any(|allowed| *allowed == origin);
+            if allowed || allow_lan {
+                Ok(Some(value.clone()))
+            } else {
+                Err(BridgeHeaderError::OriginNotAllowed)
             }
         }
     }
@@ -363,10 +362,7 @@ pub(super) async fn authenticate_bridge(
         let mut response = Response::new(axum::body::Body::empty());
         *response.status_mut() = StatusCode::NO_CONTENT;
         let headers = response.headers_mut();
-        headers.insert(
-            ACCESS_CONTROL_ALLOW_ORIGIN,
-            HeaderValue::from_static(origin),
-        );
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
         headers.insert(
             ACCESS_CONTROL_ALLOW_METHODS,
             HeaderValue::from_static("GET, POST, OPTIONS"),
@@ -395,10 +391,7 @@ pub(super) async fn authenticate_bridge(
     let mut response = next.run(request).await;
     if let Some(origin) = allowed_origin {
         let headers = response.headers_mut();
-        headers.insert(
-            ACCESS_CONTROL_ALLOW_ORIGIN,
-            HeaderValue::from_static(origin),
-        );
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
         headers.insert(VARY, HeaderValue::from_static("Origin"));
     }
     Ok(response)

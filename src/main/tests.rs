@@ -615,14 +615,26 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     opaque_origin_headers.insert(ORIGIN, "null".parse().unwrap());
     assert!(bridge_headers_allowed(&opaque_origin_headers, false).is_err());
     assert_eq!(
-        bridge_headers_allowed(&opaque_origin_headers, true).unwrap(),
-        Some("null")
+        bridge_headers_allowed(&opaque_origin_headers, true)
+            .unwrap()
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "null"
     );
 
     let mut untrusted_origin_headers = HeaderMap::new();
     untrusted_origin_headers.insert(HOST, "192.168.1.42:3006".parse().unwrap());
     untrusted_origin_headers.insert(ORIGIN, "https://evil.example".parse().unwrap());
-    assert!(bridge_headers_allowed(&untrusted_origin_headers, true).is_err());
+    assert!(bridge_headers_allowed(&untrusted_origin_headers, false).is_err());
+    assert_eq!(
+        bridge_headers_allowed(&untrusted_origin_headers, true)
+            .unwrap()
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "https://evil.example"
+    );
 
     for bad_host in [
         "169.254.169.254:3006",
@@ -712,7 +724,7 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     let opaque_preflight = send_raw_http(
         addr,
         &format!(
-            "OPTIONS /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: null\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: authorization,content-type\r\nConnection: close\r\n\r\n"
+            "OPTIONS /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: https://userscripts.example\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: authorization,content-type\r\nConnection: close\r\n\r\n"
         ),
     )
     .await;
@@ -720,7 +732,7 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
         opaque_preflight.starts_with("HTTP/1.1 204")
             && opaque_preflight
                 .to_ascii_lowercase()
-                .contains("access-control-allow-origin: null"),
+                .contains("access-control-allow-origin: https://userscripts.example"),
         "opaque_preflight: {opaque_preflight}"
     );
 
@@ -728,7 +740,7 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     let batch_read_unauthenticated = send_raw_http(
         addr,
         &format!(
-            "POST /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: null\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{batch_read_body}",
+            "POST /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: https://userscripts.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{batch_read_body}",
             batch_read_body.len()
         ),
     )
@@ -741,14 +753,17 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     let batch_read_authenticated = send_raw_http(
         addr,
         &format!(
-            "POST /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nAuthorization: Bearer {key_str}\r\nOrigin: null\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{batch_read_body}",
+            "POST /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nAuthorization: Bearer {key_str}\r\nOrigin: https://userscripts.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{batch_read_body}",
             batch_read_body.len()
         ),
     )
     .await;
     assert!(
         batch_read_authenticated.starts_with("HTTP/1.1 200")
-            && batch_read_authenticated.contains("LAN batch read test"),
+            && batch_read_authenticated.contains("LAN batch read test")
+            && batch_read_authenticated
+                .to_ascii_lowercase()
+                .contains("access-control-allow-origin: https://userscripts.example"),
         "batch_read_authenticated: {batch_read_authenticated}"
     );
 
