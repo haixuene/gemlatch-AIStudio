@@ -286,12 +286,15 @@ pub(super) fn bridge_headers_allowed(
         None => Ok(None),
         Some(value) => {
             let origin = value.to_str().map_err(|_| StatusCode::FORBIDDEN)?;
-            BRIDGE_ALLOWED_ORIGINS
+            let allowed = BRIDGE_ALLOWED_ORIGINS
                 .iter()
                 .copied()
-                .find(|allowed| *allowed == origin)
-                .map(Some)
-                .ok_or(StatusCode::FORBIDDEN)
+                .find(|allowed| *allowed == origin);
+            match allowed {
+                Some(origin) => Ok(Some(origin)),
+                None if allow_lan && origin == "null" => Ok(Some("null")),
+                None => Err(StatusCode::FORBIDDEN),
+            }
         }
     }
 }

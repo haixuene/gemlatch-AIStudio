@@ -1,6 +1,9 @@
 use super::*;
 use axum::extract::ConnectInfo;
-use axum::http::{HeaderMap, header::HOST};
+use axum::http::{
+    HeaderMap,
+    header::{HOST, ORIGIN},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::fs;
 use std::net::SocketAddr;
@@ -605,6 +608,20 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     assert!(bridge_headers_allowed(&mdns_headers, false).is_err());
     assert!(bridge_headers_allowed(&mdns_headers, true).is_ok());
 
+    let mut opaque_origin_headers = HeaderMap::new();
+    opaque_origin_headers.insert(HOST, "192.168.1.42:3006".parse().unwrap());
+    opaque_origin_headers.insert(ORIGIN, "null".parse().unwrap());
+    assert!(bridge_headers_allowed(&opaque_origin_headers, false).is_err());
+    assert_eq!(
+        bridge_headers_allowed(&opaque_origin_headers, true).unwrap(),
+        Some("null")
+    );
+
+    let mut untrusted_origin_headers = HeaderMap::new();
+    untrusted_origin_headers.insert(HOST, "192.168.1.42:3006".parse().unwrap());
+    untrusted_origin_headers.insert(ORIGIN, "https://evil.example".parse().unwrap());
+    assert!(bridge_headers_allowed(&untrusted_origin_headers, true).is_err());
+
     for bad_host in [
         "169.254.169.254:3006",
         "8.8.8.8:3006",
@@ -622,6 +639,7 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("root");
     fs::create_dir(&root).unwrap();
+    fs::write(root.join("README.md"), "LAN batch read test\n").unwrap();
     let allowlist = dir.path().join("allowlist.toml");
     fs::write(&allowlist, include_str!("../../allowlist.toml")).unwrap();
     let key_file = dir.path().join("secret.key");
@@ -687,6 +705,49 @@ async fn lan_mode_enforces_private_ip_host_origin_and_pna_headers() {
         pna.to_ascii_lowercase()
             .contains("access-control-allow-private-network: true"),
         "pna headers: {pna}"
+    );
+
+    let opaque_preflight = send_raw_http(
+        addr,
+        &format!(
+            "OPTIONS /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: null\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: authorization,content-type\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        opaque_preflight.starts_with("HTTP/1.1 204")
+            && opaque_preflight
+                .to_ascii_lowercase()
+                .contains("access-control-allow-origin: null"),
+        "opaque_preflight: {opaque_preflight}"
+    );
+
+    let batch_read_body = r#"{"name":"batch_read","arguments":{"items":[{"path":"README.md"}]}}"#;
+    let batch_read_unauthenticated = send_raw_http(
+        addr,
+        &format!(
+            "POST /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nOrigin: null\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{batch_read_body}",
+            batch_read_body.len()
+        ),
+    )
+    .await;
+    assert!(
+        batch_read_unauthenticated.starts_with("HTTP/1.1 401"),
+        "batch_read_unauthenticated: {batch_read_unauthenticated}"
+    );
+
+    let batch_read_authenticated = send_raw_http(
+        addr,
+        &format!(
+            "POST /bridge/tools/call HTTP/1.1\r\nHost: 192.168.1.42:{port}\r\nAuthorization: Bearer {key_str}\r\nOrigin: null\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{batch_read_body}",
+            batch_read_body.len()
+        ),
+    )
+    .await;
+    assert!(
+        batch_read_authenticated.starts_with("HTTP/1.1 200")
+            && batch_read_authenticated.contains("LAN batch read test"),
+        "batch_read_authenticated: {batch_read_authenticated}"
     );
 
     let health_lan = send_raw_http(
